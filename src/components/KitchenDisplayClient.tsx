@@ -56,11 +56,13 @@ function playBeep(ctx: AudioContext | null) {
 export default function KitchenDisplayClient({
   profile,
   restaurant,
+  restaurants,
   initialOrders,
   initialTables,
 }: {
   profile: Profile;
   restaurant: Restaurant;
+  restaurants: Restaurant[];
   initialOrders: Order[];
   initialTables: DiningTable[];
 }) {
@@ -255,6 +257,22 @@ export default function KitchenDisplayClient({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {restaurants.length > 1 && (
+              <select
+                value={restaurant.id}
+                onChange={(e) =>
+                  router.push(`/kitchen?restaurantId=${e.target.value}`)
+                }
+                aria-label="Switch Restaurant Branch"
+                className="rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-xs font-bold text-white outline-none focus:border-orange-500"
+              >
+                {restaurants.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+            )}
             <button
               onClick={enableSound}
               className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
@@ -275,7 +293,7 @@ export default function KitchenDisplayClient({
             </button>
 
             <Link
-              href="/owner"
+              href={`/owner?restaurantId=${restaurant.id}`}
               className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-white/10"
             >
               <Store className="h-4 w-4 text-orange-400" /> Owner

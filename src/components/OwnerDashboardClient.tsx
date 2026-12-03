@@ -50,6 +50,7 @@ type TabId = "sales" | "menu" | "tables";
 export default function OwnerDashboardClient({
   profile,
   restaurant: initialRestaurant,
+  restaurants,
   initialCategories,
   initialItems,
   initialTables,
@@ -57,6 +58,7 @@ export default function OwnerDashboardClient({
 }: {
   profile: Profile;
   restaurant: Restaurant;
+  restaurants: Restaurant[];
   initialCategories: Category[];
   initialItems: MenuItem[];
   initialTables: DiningTable[];
@@ -496,9 +498,25 @@ export default function OwnerDashboardClient({
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {restaurants.length > 1 && (
+              <select
+                value={restaurant.id}
+                onChange={(e) =>
+                  router.push(`/owner?restaurantId=${e.target.value}`)
+                }
+                aria-label="Switch Restaurant Branch"
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 outline-none focus:border-orange-500"
+              >
+                {restaurants.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+            )}
             <Link
-              href="/kitchen"
+              href={`/kitchen?restaurantId=${restaurant.id}`}
               className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-800"
             >
               <ChefHat className="h-4 w-4 text-orange-400" />

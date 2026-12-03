@@ -30,6 +30,11 @@ export interface Profile {
   email: string | null;
 }
 
+export interface OwnerRestaurant {
+  user_id: string;
+  restaurant_id: string;
+}
+
 export interface DiningTable {
   id: string;
   restaurant_id: string;

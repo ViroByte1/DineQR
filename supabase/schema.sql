@@ -27,6 +27,13 @@ create table if not exists public.profiles (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.owner_restaurants (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  restaurant_id uuid not null references public.restaurants(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (user_id, restaurant_id)
+);
+
 create table if not exists public.tables (
   id uuid primary key default gen_random_uuid(),
   restaurant_id uuid not null references public.restaurants(id) on delete cascade,
@@ -136,6 +143,24 @@ as $$
   limit 1;
 $$;
 
+create or replace function public.has_restaurant_access(p_restaurant_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select public.is_super_admin()
+    or exists (
+      select 1 from public.profiles
+      where id = auth.uid() and restaurant_id = p_restaurant_id
+    )
+    or exists (
+      select 1 from public.owner_restaurants
+      where user_id = auth.uid() and restaurant_id = p_restaurant_id
+    );
+$$;
+
 -- 3. TRIGGER: LOG OWNER MENU CHANGES FOR SUPER ADMIN ALERTS
 -- ------------------------------------------------------------
 create or replace function public.log_owner_menu_change()
@@ -196,6 +221,7 @@ for each row execute function public.log_owner_menu_change();
 -- ------------------------------------------------------------
 alter table public.restaurants enable row level security;
 alter table public.profiles enable row level security;
+alter table public.owner_restaurants enable row level security;
 alter table public.tables enable row level security;
 alter table public.categories enable row level security;
 alter table public.menu_items enable row level security;
@@ -213,7 +239,7 @@ create policy "restaurants_super_admin_all" on public.restaurants
 drop policy if exists "restaurants_owner_select" on public.restaurants;
 create policy "restaurants_owner_select" on public.restaurants
   for select to authenticated
-  using (id = public.my_restaurant_id());
+  using (public.has_restaurant_access(id));
 
 -- profiles
 drop policy if exists "profiles_super_admin_all" on public.profiles;
@@ -227,6 +253,18 @@ create policy "profiles_self_select" on public.profiles
   for select to authenticated
   using (id = auth.uid());
 
+-- owner_restaurants
+drop policy if exists "owner_restaurants_super_admin_all" on public.owner_restaurants;
+create policy "owner_restaurants_super_admin_all" on public.owner_restaurants
+  for all to authenticated
+  using (public.is_super_admin())
+  with check (public.is_super_admin());
+
+drop policy if exists "owner_restaurants_self_select" on public.owner_restaurants;
+create policy "owner_restaurants_self_select" on public.owner_restaurants
+  for select to authenticated
+  using (user_id = auth.uid());
+
 -- tables
 drop policy if exists "tables_super_admin_all" on public.tables;
 create policy "tables_super_admin_all" on public.tables
@@ -237,8 +275,8 @@ create policy "tables_super_admin_all" on public.tables
 drop policy if exists "tables_owner_all" on public.tables;
 create policy "tables_owner_all" on public.tables
   for all to authenticated
-  using (restaurant_id = public.my_restaurant_id())
-  with check (restaurant_id = public.my_restaurant_id());
+  using (public.has_restaurant_access(restaurant_id))
+  with check (public.has_restaurant_access(restaurant_id));
 
 -- categories
 drop policy if exists "categories_super_admin_all" on public.categories;
@@ -250,8 +288,8 @@ create policy "categories_super_admin_all" on public.categories
 drop policy if exists "categories_owner_all" on public.categories;
 create policy "categories_owner_all" on public.categories
   for all to authenticated
-  using (restaurant_id = public.my_restaurant_id())
-  with check (restaurant_id = public.my_restaurant_id());
+  using (public.has_restaurant_access(restaurant_id))
+  with check (public.has_restaurant_access(restaurant_id));
 
 -- menu_items
 drop policy if exists "menu_items_super_admin_all" on public.menu_items;
@@ -263,8 +301,8 @@ create policy "menu_items_super_admin_all" on public.menu_items
 drop policy if exists "menu_items_owner_all" on public.menu_items;
 create policy "menu_items_owner_all" on public.menu_items
   for all to authenticated
-  using (restaurant_id = public.my_restaurant_id())
-  with check (restaurant_id = public.my_restaurant_id());
+  using (public.has_restaurant_access(restaurant_id))
+  with check (public.has_restaurant_access(restaurant_id));
 
 -- orders
 drop policy if exists "orders_super_admin_all" on public.orders;
@@ -276,13 +314,13 @@ create policy "orders_super_admin_all" on public.orders
 drop policy if exists "orders_owner_select" on public.orders;
 create policy "orders_owner_select" on public.orders
   for select to authenticated
-  using (restaurant_id = public.my_restaurant_id());
+  using (public.has_restaurant_access(restaurant_id));
 
 drop policy if exists "orders_owner_update" on public.orders;
 create policy "orders_owner_update" on public.orders
   for update to authenticated
-  using (restaurant_id = public.my_restaurant_id())
-  with check (restaurant_id = public.my_restaurant_id());
+  using (public.has_restaurant_access(restaurant_id))
+  with check (public.has_restaurant_access(restaurant_id));
 
 -- order_items
 drop policy if exists "order_items_super_admin_all" on public.order_items;
@@ -298,7 +336,7 @@ create policy "order_items_owner_select" on public.order_items
     exists (
       select 1 from public.orders o
       where o.id = order_items.order_id
-        and o.restaurant_id = public.my_restaurant_id()
+        and public.has_restaurant_access(o.restaurant_id)
     )
   );
 
@@ -312,7 +350,7 @@ create policy "menu_changes_super_admin_all" on public.menu_changes
 drop policy if exists "menu_changes_owner_select" on public.menu_changes;
 create policy "menu_changes_owner_select" on public.menu_changes
   for select to authenticated
-  using (restaurant_id = public.my_restaurant_id());
+  using (public.has_restaurant_access(restaurant_id));
 
 -- 5. CUSTOMER DATABASE FUNCTIONS (SECURITY DEFINER)
 -- ------------------------------------------------------------
@@ -593,6 +631,7 @@ grant all on all routines in schema public to service_role;
 grant select, insert, update, delete on
   public.restaurants,
   public.profiles,
+  public.owner_restaurants,
   public.tables,
   public.categories,
   public.menu_items,

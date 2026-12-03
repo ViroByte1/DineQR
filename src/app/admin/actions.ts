@@ -39,6 +39,7 @@ export async function createRestaurantWithOwnerAction(input: {
   address: string;
   phone: string;
   logoUrl: string | null;
+  existingOwnerId?: string;
   ownerName: string;
   ownerEmail: string;
   tempPassword: string;
@@ -48,29 +49,44 @@ export async function createRestaurantWithOwnerAction(input: {
   const admin = createAdminClient();
 
   const cleanName = input.name.trim();
-  const cleanEmail = input.ownerEmail.trim().toLowerCase();
-  if (!cleanName || !cleanEmail || input.tempPassword.length < 6) {
-    return {
-      ok: false,
-      error: "Restaurant name, owner email, and password (min 6 chars) are required.",
-    };
+  if (!cleanName) {
+    return { ok: false, error: "Restaurant name is required." };
+  }
+
+  let ownerId = input.existingOwnerId?.trim() || "";
+  let createdNewAuthUser = false;
+  let ownerProfile = null;
+
+  if (!ownerId) {
+    const cleanEmail = input.ownerEmail.trim().toLowerCase();
+    if (!cleanEmail || input.tempPassword.length < 6) {
+      return {
+        ok: false,
+        error: "Owner email and password (min 6 chars) are required.",
+      };
+    }
+
+    const { data: createdUser, error: authErr } =
+      await admin.auth.admin.createUser({
+        email: cleanEmail,
+        password: input.tempPassword,
+        email_confirm: true,
+        user_metadata: { full_name: input.ownerName.trim() },
+      });
+
+    if (authErr || !createdUser.user) {
+      return {
+        ok: false,
+        error: authErr?.message || "Failed to create owner auth account.",
+      };
+    }
+
+    ownerId = createdUser.user.id;
+    createdNewAuthUser = true;
   }
 
   const baseSlug = slugify(cleanName) || "restaurant";
   const slug = `${baseSlug}-${Math.random().toString(36).slice(2, 6)}`;
-
-  const { data: createdUser, error: authErr } = await admin.auth.admin.createUser({
-    email: cleanEmail,
-    password: input.tempPassword,
-    email_confirm: true,
-    user_metadata: { full_name: input.ownerName.trim() },
-  });
-
-  if (authErr || !createdUser.user) {
-    return { ok: false, error: authErr?.message || "Failed to create owner auth account." };
-  }
-
-  const ownerId = createdUser.user.id;
 
   const { data: restaurant, error: restErr } = await admin
     .from("restaurants")
@@ -86,26 +102,50 @@ export async function createRestaurantWithOwnerAction(input: {
     .single();
 
   if (restErr || !restaurant) {
-    await admin.auth.admin.deleteUser(ownerId);
-    return { ok: false, error: restErr?.message || "Failed to create restaurant." };
+    if (createdNewAuthUser) await admin.auth.admin.deleteUser(ownerId);
+    return {
+      ok: false,
+      error: restErr?.message || "Failed to create restaurant.",
+    };
   }
 
-  const { data: ownerProfile, error: profErr } = await admin
-    .from("profiles")
-    .insert({
-      id: ownerId,
-      role: "owner",
-      restaurant_id: restaurant.id,
-      full_name: input.ownerName.trim() || "Owner",
-      email: cleanEmail,
-    })
-    .select()
-    .single();
+  if (createdNewAuthUser) {
+    const { data: prof, error: profErr } = await admin
+      .from("profiles")
+      .insert({
+        id: ownerId,
+        role: "owner",
+        restaurant_id: restaurant.id,
+        full_name: input.ownerName.trim() || "Owner",
+        email: input.ownerEmail.trim().toLowerCase(),
+      })
+      .select()
+      .single();
 
-  if (profErr) {
+    if (profErr) {
+      await admin.from("restaurants").delete().eq("id", restaurant.id);
+      await admin.auth.admin.deleteUser(ownerId);
+      return { ok: false, error: profErr.message };
+    }
+    ownerProfile = prof;
+  } else {
+    // Ensure existing owner has restaurant_id set if null
+    await admin
+      .from("profiles")
+      .update({ restaurant_id: restaurant.id })
+      .eq("id", ownerId)
+      .is("restaurant_id", null);
+  }
+
+  // Link owner -> restaurant in owner_restaurants (supports multi-branch food chains)
+  const { error: linkErr } = await admin
+    .from("owner_restaurants")
+    .insert({ user_id: ownerId, restaurant_id: restaurant.id });
+
+  if (linkErr) {
     await admin.from("restaurants").delete().eq("id", restaurant.id);
-    await admin.auth.admin.deleteUser(ownerId);
-    return { ok: false, error: profErr.message };
+    if (createdNewAuthUser) await admin.auth.admin.deleteUser(ownerId);
+    return { ok: false, error: linkErr.message };
   }
 
   await admin.from("tables").insert([
@@ -151,7 +191,12 @@ export async function createRestaurantWithOwnerAction(input: {
   }
 
   revalidatePath("/admin");
-  return { ok: true, restaurant, ownerProfile };
+  return {
+    ok: true,
+    restaurant,
+    ownerProfile,
+    linkedOwnerId: ownerId,
+  };
 }
 
 export async function createSuperAdminAction(input: {
@@ -169,15 +214,19 @@ export async function createSuperAdminAction(input: {
   }
 
   const admin = createAdminClient();
-  const { data: createdUser, error: authErr } = await admin.auth.admin.createUser({
-    email: cleanEmail,
-    password: input.password,
-    email_confirm: true,
-    user_metadata: { full_name: input.fullName.trim() },
-  });
+  const { data: createdUser, error: authErr } =
+    await admin.auth.admin.createUser({
+      email: cleanEmail,
+      password: input.password,
+      email_confirm: true,
+      user_metadata: { full_name: input.fullName.trim() },
+    });
 
   if (authErr || !createdUser.user) {
-    return { ok: false, error: authErr?.message || "Failed to create super admin user." };
+    return {
+      ok: false,
+      error: authErr?.message || "Failed to create super admin user.",
+    };
   }
 
   const { error: profErr } = await admin.from("profiles").insert({

@@ -31,12 +31,19 @@ import {
   formatPKR,
   getKarachiDayStartIso,
 } from "@/lib/utils";
-import type { MenuChange, Order, Profile, Restaurant } from "@/types/database";
+import type {
+  MenuChange,
+  Order,
+  OwnerRestaurant,
+  Profile,
+  Restaurant,
+} from "@/types/database";
 
 interface AdminProps {
   profile: Profile;
   initialRestaurants: Restaurant[];
   initialOwners: Profile[];
+  initialOwnerLinks: OwnerRestaurant[];
   initialOrders: Pick<Order, "id" | "restaurant_id" | "status" | "total" | "created_at">[];
   initialChanges: MenuChange[];
 }
@@ -45,12 +52,14 @@ export default function SuperAdminClient({
   profile,
   initialRestaurants,
   initialOwners,
+  initialOwnerLinks,
   initialOrders,
   initialChanges,
 }: AdminProps) {
   const router = useRouter();
   const [restaurants, setRestaurants] = useState<Restaurant[]>(initialRestaurants);
   const [owners, setOwners] = useState<Profile[]>(initialOwners);
+  const [ownerLinks, setOwnerLinks] = useState<OwnerRestaurant[]>(initialOwnerLinks);
   const [orders] = useState(initialOrders);
   const [changes, setChanges] = useState<MenuChange[]>(initialChanges);
   const [toast, setToast] = useState<string | null>(null);
@@ -62,6 +71,10 @@ export default function SuperAdminClient({
   const [rAddress, setRAddress] = useState("");
   const [rPhone, setRPhone] = useState("");
   const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [ownerMode, setOwnerMode] = useState<"new" | "existing">("new");
+  const [existingOwnerId, setExistingOwnerId] = useState(
+    initialOwners[0]?.id || ""
+  );
   const [ownerName, setOwnerName] = useState("");
   const [ownerEmail, setOwnerEmail] = useState("");
   const [tempPassword, setTempPassword] = useState("");
@@ -112,6 +125,24 @@ export default function SuperAdminClient({
   function notify(msg: string) {
     setToast(msg);
     setTimeout(() => setToast(null), 3500);
+  }
+
+  function findOwnerForRestaurant(restaurantId: string): Profile | undefined {
+    const link = ownerLinks.find((l) => l.restaurant_id === restaurantId);
+    if (link) {
+      const matched = owners.find((o) => o.id === link.user_id);
+      if (matched) return matched;
+    }
+    return owners.find((o) => o.restaurant_id === restaurantId);
+  }
+
+  function countOwnerBranches(userId: string): number {
+    const ids = new Set(
+      ownerLinks.filter((l) => l.user_id === userId).map((l) => l.restaurant_id)
+    );
+    const prof = owners.find((o) => o.id === userId);
+    if (prof?.restaurant_id) ids.add(prof.restaurant_id);
+    return ids.size;
   }
 
   const salesStats = useMemo(() => {
@@ -207,6 +238,8 @@ export default function SuperAdminClient({
         address: rAddress,
         phone: rPhone,
         logoUrl,
+        existingOwnerId:
+          ownerMode === "existing" ? existingOwnerId : undefined,
         ownerName,
         ownerEmail,
         tempPassword,
@@ -227,12 +260,26 @@ export default function SuperAdminClient({
       setOwnerName("");
       setOwnerEmail("");
       setTempPassword("");
-      notify("Restaurant & isolated Owner account created!");
+      notify(
+        ownerMode === "existing"
+          ? "Branch added to existing food chain owner!"
+          : "Restaurant & isolated Owner account created!"
+      );
+
       if (res.restaurant) {
-        setRestaurants((prev) => [res.restaurant as Restaurant, ...prev]);
+        const newRest = res.restaurant as Restaurant;
+        setRestaurants((prev) => [newRest, ...prev]);
+        if (res.linkedOwnerId) {
+          setOwnerLinks((prev) => [
+            ...prev,
+            { user_id: res.linkedOwnerId, restaurant_id: newRest.id },
+          ]);
+        }
       }
       if (res.ownerProfile) {
-        setOwners((prev) => [...prev, res.ownerProfile as Profile]);
+        const prof = res.ownerProfile as Profile;
+        setOwners((prev) => [...prev, prof]);
+        setExistingOwnerId(prof.id);
       }
       router.refresh();
     } finally {
@@ -301,7 +348,7 @@ export default function SuperAdminClient({
                 Super Admin
               </h1>
               <p className="text-xs text-slate-500">
-                Multi-Restaurant Control &amp; Menu Alerts
+                Multi-Restaurant &amp; Food Chain Control
               </p>
             </div>
           </div>
@@ -333,7 +380,6 @@ export default function SuperAdminClient({
       )}
 
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-6">
-        {/* Combined KPI Cards */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div className="animate-fade-up rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md">
             <div className="flex items-center justify-between">
@@ -375,14 +421,13 @@ export default function SuperAdminClient({
           </div>
         </div>
 
-        {/* Restaurants Table */}
         <section className="animate-fade-up rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-base font-bold">
               <Store className="h-4 w-4 text-purple-600" /> All Restaurants
             </h2>
             <span className="text-xs text-slate-500">
-              Each restaurant owner gets an isolated login for their own restaurant only.
+              Assign multiple branches to one owner for a food chain—each owner sees only their own restaurants.
             </span>
           </div>
           <div className="overflow-x-auto">
@@ -390,7 +435,7 @@ export default function SuperAdminClient({
               <thead>
                 <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
                   <th className="py-2.5 pr-3">Restaurant</th>
-                  <th className="py-2.5 pr-3">Restaurant Admin (Owner)</th>
+                  <th className="py-2.5 pr-3">Owner / Chain</th>
                   <th className="py-2.5 pr-3">Today Sales</th>
                   <th className="py-2.5 pr-3">Total Sales</th>
                   <th className="py-2.5 pr-3">Status</th>
@@ -399,7 +444,8 @@ export default function SuperAdminClient({
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {restaurants.map((r) => {
-                  const owner = owners.find((o) => o.restaurant_id === r.id);
+                  const owner = findOwnerForRestaurant(r.id);
+                  const branchCount = owner ? countOwnerBranches(owner.id) : 0;
                   const stat = salesStats.byRest.get(r.id) || {
                     today: 0,
                     total: 0,
@@ -430,8 +476,13 @@ export default function SuperAdminClient({
                       <td className="py-3 pr-3 text-xs">
                         {owner ? (
                           <div>
-                            <div className="font-semibold text-slate-800">
-                              {owner.full_name || "Owner"}
+                            <div className="flex items-center gap-1.5 font-semibold text-slate-800">
+                              <span>{owner.full_name || "Owner"}</span>
+                              {branchCount > 1 && (
+                                <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                                  {branchCount} branches
+                                </span>
+                              )}
                             </div>
                             <div className="text-slate-500">{owner.email}</div>
                           </div>
@@ -494,7 +545,6 @@ export default function SuperAdminClient({
           </div>
         </section>
 
-        {/* Menu Change Alerts */}
         <section className="animate-fade-up rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-base font-bold">
@@ -575,17 +625,17 @@ export default function SuperAdminClient({
         </section>
       </main>
 
-      {/* Create Restaurant + Isolated Owner Modal */}
+      {/* Create Restaurant + New/Existing Owner Modal */}
       {showCreate && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
           <div className="animate-scale-in max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
               <div>
                 <h2 className="text-lg font-extrabold">
-                  Create Restaurant &amp; Restaurant Admin (Owner)
+                  Create Restaurant / Food Chain Branch
                 </h2>
                 <p className="text-xs text-slate-500">
-                  The owner account created here will only see and manage this restaurant.
+                  Each owner only sees restaurants assigned to their account.
                 </p>
               </div>
               <button
@@ -602,7 +652,7 @@ export default function SuperAdminClient({
                   required
                   value={rName}
                   onChange={(e) => setRName(e.target.value)}
-                  placeholder="Restaurant Name *"
+                  placeholder="Restaurant / Branch Name *"
                   className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
                 />
                 <input
@@ -632,34 +682,77 @@ export default function SuperAdminClient({
               </div>
 
               <div className="border-t border-slate-100 pt-3">
-                <p className="mb-2 text-xs font-bold uppercase text-slate-500">
-                  Restaurant Owner Login Credentials
-                </p>
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <input
-                    required
-                    value={ownerName}
-                    onChange={(e) => setOwnerName(e.target.value)}
-                    placeholder="Owner Name *"
-                    className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                  />
-                  <input
-                    required
-                    type="email"
-                    value={ownerEmail}
-                    onChange={(e) => setOwnerEmail(e.target.value)}
-                    placeholder="Owner Email *"
-                    className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                  />
-                  <input
-                    required
-                    minLength={6}
-                    value={tempPassword}
-                    onChange={(e) => setTempPassword(e.target.value)}
-                    placeholder="Temp Password (6+ chars) *"
-                    className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                  />
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-bold uppercase text-slate-500">
+                    Owner Assignment
+                  </p>
+                  {owners.length > 0 && (
+                    <div className="flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-xs font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setOwnerMode("new")}
+                        className={`rounded-lg px-3 py-1 transition ${
+                          ownerMode === "new"
+                            ? "bg-white text-purple-700 shadow-2xs"
+                            : "text-slate-600"
+                        }`}
+                      >
+                        New Owner
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOwnerMode("existing")}
+                        className={`rounded-lg px-3 py-1 transition ${
+                          ownerMode === "existing"
+                            ? "bg-white text-purple-700 shadow-2xs"
+                            : "text-slate-600"
+                        }`}
+                      >
+                        Existing Chain Owner
+                      </button>
+                    </div>
+                  )}
                 </div>
+
+                {ownerMode === "existing" && owners.length > 0 ? (
+                  <select
+                    value={existingOwnerId}
+                    onChange={(e) => setExistingOwnerId(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
+                  >
+                    {owners.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.full_name || "Owner"} ({o.email})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <input
+                      required={ownerMode === "new"}
+                      value={ownerName}
+                      onChange={(e) => setOwnerName(e.target.value)}
+                      placeholder="Owner Name *"
+                      className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    />
+                    <input
+                      required={ownerMode === "new"}
+                      type="email"
+                      value={ownerEmail}
+                      onChange={(e) => setOwnerEmail(e.target.value)}
+                      placeholder="Owner Email *"
+                      className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    />
+                    <input
+                      required={ownerMode === "new"}
+                      minLength={6}
+                      value={tempPassword}
+                      onChange={(e) => setTempPassword(e.target.value)}
+                      placeholder="Temp Password (6+ chars) *"
+                      className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="border-t border-slate-100 pt-3">
@@ -765,7 +858,7 @@ export default function SuperAdminClient({
               </button>
             </div>
             <p className="mb-4 text-xs text-slate-500">
-              Super Admins can view and manage all restaurants. To create an admin for one specific restaurant only, use &quot;Create Restaurant&quot;.
+              Super Admins manage all restaurants. To add restaurants for a specific food chain owner only, use &quot;Create Restaurant&quot; and select &quot;Existing Chain Owner&quot;.
             </p>
             <form onSubmit={handleCreateSuperAdmin} className="space-y-3">
               <input

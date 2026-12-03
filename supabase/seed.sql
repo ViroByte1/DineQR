@@ -34,6 +34,10 @@ begin
     select id, 'owner', v_rest_id, 'Usman Tariq', email
     from auth.users where id = v_owner_uid
     on conflict (id) do update set role = 'owner', restaurant_id = v_rest_id;
+
+    insert into public.owner_restaurants (user_id, restaurant_id)
+    values (v_owner_uid, v_rest_id)
+    on conflict do nothing;
   end if;
 
   -- 3. 5 Tables (Table 1 & 2 opened by default so you can scan immediately)
