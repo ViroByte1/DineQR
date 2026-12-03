@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import UserProfileMenu from "@/components/UserProfileMenu";
+import BranchSwitcher from "@/components/BranchSwitcher";
 import {
   formatKarachiDateTime,
   formatPKR,
@@ -461,65 +462,20 @@ export default function OwnerDashboardClient({
     <div className="min-h-screen bg-gradient-to-b from-slate-50 to-slate-100/70 text-slate-900">
       {/* Top Header */}
       <header className="no-print sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="flex min-w-0 items-center gap-3">
-            {restaurant.logo_url ? (
-              <img
-                src={restaurant.logo_url}
-                alt={restaurant.name}
-                className="h-11 w-11 shrink-0 rounded-xl border border-slate-200 object-cover shadow-xs"
-              />
-            ) : (
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/25">
-                <Store className="h-5 w-5" />
-              </div>
-            )}
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="truncate text-base font-extrabold tracking-tight sm:text-lg">
-                  {restaurant.name}
-                </h1>
-                <span
-                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                    restaurant.is_active
-                      ? "bg-emerald-100 text-emerald-700"
-                      : "bg-red-100 text-red-700"
-                  }`}
-                >
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      restaurant.is_active ? "bg-emerald-500" : "bg-red-500"
-                    }`}
-                  />
-                  {restaurant.is_active ? "Active" : "Closed"}
-                </span>
-              </div>
-              <p className="text-xs text-slate-500">Owner Management Portal</p>
-            </div>
-          </div>
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5">
+          <BranchSwitcher
+            current={restaurant}
+            restaurants={restaurants}
+            subtitle="Owner Portal"
+            onSelect={(id) => router.push(`/owner?restaurantId=${id}`)}
+          />
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            {restaurants.length > 1 && (
-              <select
-                value={restaurant.id}
-                onChange={(e) =>
-                  router.push(`/owner?restaurantId=${e.target.value}`)
-                }
-                aria-label="Switch Restaurant Branch"
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 outline-none focus:border-orange-500"
-              >
-                {restaurants.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-            )}
+          <div className="flex shrink-0 items-center gap-2">
             <Link
               href={`/kitchen?restaurantId=${restaurant.id}`}
-              className="hidden items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-800 md:inline-flex"
+              className="hidden h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-bold text-slate-700 shadow-2xs transition hover:border-slate-300 hover:bg-slate-50 md:inline-flex"
             >
-              <ChefHat className="h-4 w-4 text-orange-400" />
+              <ChefHat className="h-4 w-4 text-slate-500" />
               <span>Kitchen Display</span>
             </Link>
             <UserProfileMenu
@@ -1246,8 +1202,10 @@ export default function OwnerDashboardClient({
       <nav className="no-print fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-slate-200 bg-white/95 backdrop-blur-md md:hidden">
         <button
           onClick={() => setTab("sales")}
-          className={`flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-bold ${
-            tab === "sales" ? "text-orange-600" : "text-slate-500"
+          className={`flex flex-col items-center justify-center gap-1 border-t-2 py-2.5 text-[11px] font-bold transition ${
+            tab === "sales"
+              ? "border-orange-500 bg-orange-50/50 text-orange-600"
+              : "border-transparent text-slate-500"
           }`}
         >
           <TrendingUp className="h-4 w-4" />
@@ -1255,8 +1213,10 @@ export default function OwnerDashboardClient({
         </button>
         <button
           onClick={() => setTab("menu")}
-          className={`flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-bold ${
-            tab === "menu" ? "text-orange-600" : "text-slate-500"
+          className={`flex flex-col items-center justify-center gap-1 border-t-2 py-2.5 text-[11px] font-bold transition ${
+            tab === "menu"
+              ? "border-orange-500 bg-orange-50/50 text-orange-600"
+              : "border-transparent text-slate-500"
           }`}
         >
           <Utensils className="h-4 w-4" />
@@ -1264,8 +1224,10 @@ export default function OwnerDashboardClient({
         </button>
         <button
           onClick={() => setTab("tables")}
-          className={`flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-bold ${
-            tab === "tables" ? "text-orange-600" : "text-slate-500"
+          className={`flex flex-col items-center justify-center gap-1 border-t-2 py-2.5 text-[11px] font-bold transition ${
+            tab === "tables"
+              ? "border-orange-500 bg-orange-50/50 text-orange-600"
+              : "border-transparent text-slate-500"
           }`}
         >
           <QrCode className="h-4 w-4" />
@@ -1273,9 +1235,9 @@ export default function OwnerDashboardClient({
         </button>
         <Link
           href={`/kitchen?restaurantId=${restaurant.id}`}
-          className="flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-bold text-slate-700"
+          className="flex flex-col items-center justify-center gap-1 border-t-2 border-transparent py-2.5 text-[11px] font-bold text-slate-500 transition hover:text-slate-800"
         >
-          <ChefHat className="h-4 w-4 text-orange-500" />
+          <ChefHat className="h-4 w-4" />
           <span>Kitchen</span>
         </Link>
       </nav>

@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import UserProfileMenu from "@/components/UserProfileMenu";
+import BranchSwitcher from "@/components/BranchSwitcher";
 import { formatKarachiTime, formatPKR, paymentLabel, timeAgo } from "@/lib/utils";
 import type {
   DiningTable,
@@ -226,56 +227,19 @@ export default function KitchenDisplayClient({
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <header className="sticky top-0 z-30 border-b border-white/10 bg-slate-950/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="flex min-w-0 items-center gap-3">
-            {restaurant.logo_url ? (
-              <img
-                src={restaurant.logo_url}
-                alt={restaurant.name}
-                className="h-10 w-10 shrink-0 rounded-xl border border-white/15 object-cover"
-              />
-            ) : (
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/20">
-                <ChefHat className="h-5 w-5" />
-              </div>
-            )}
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="truncate text-base font-extrabold sm:text-lg">
-                  {restaurant.name}
-                </h1>
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[11px] font-bold text-emerald-300">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
-                  LIVE
-                </span>
-              </div>
-              <p className="text-xs text-slate-400">
-                Kitchen Display • {activeCount} active order
-                {activeCount === 1 ? "" : "s"}
-              </p>
-            </div>
-          </div>
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2.5">
+          <BranchSwitcher
+            current={restaurant}
+            restaurants={restaurants}
+            subtitle={`Kitchen • ${activeCount} active`}
+            dark
+            onSelect={(id) => router.push(`/kitchen?restaurantId=${id}`)}
+          />
 
-          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            {restaurants.length > 1 && (
-              <select
-                value={restaurant.id}
-                onChange={(e) =>
-                  router.push(`/kitchen?restaurantId=${e.target.value}`)
-                }
-                aria-label="Switch Restaurant Branch"
-                className="min-h-[40px] flex-1 rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-base font-bold text-white outline-none focus:border-orange-500 sm:flex-none sm:text-xs"
-              >
-                {restaurants.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-            )}
+          <div className="flex shrink-0 items-center gap-2">
             <button
               onClick={enableSound}
-              className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition sm:flex-none ${
+              className={`inline-flex h-10 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-bold transition sm:px-3.5 ${
                 soundEnabled
                   ? "bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/20"
                   : "border border-amber-400/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
@@ -283,20 +247,23 @@ export default function KitchenDisplayClient({
             >
               {soundEnabled ? (
                 <>
-                  <Volume2 className="h-4 w-4" /> Sound On
+                  <Volume2 className="h-4 w-4" />
+                  <span className="hidden sm:inline">Sound On</span>
                 </>
               ) : (
                 <>
-                  <VolumeX className="h-4 w-4" /> Enable Sound
+                  <VolumeX className="h-4 w-4" />
+                  <span className="hidden sm:inline">Enable Sound</span>
                 </>
               )}
             </button>
 
             <Link
               href={`/owner?restaurantId=${restaurant.id}`}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-white/10"
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 text-xs font-semibold text-slate-200 transition hover:bg-white/10"
             >
-              <Store className="h-4 w-4 text-orange-400" /> Owner
+              <Store className="h-4 w-4 text-slate-300" />
+              <span className="hidden sm:inline">Owner</span>
             </Link>
 
             <UserProfileMenu
