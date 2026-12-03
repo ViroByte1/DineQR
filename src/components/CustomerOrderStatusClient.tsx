@@ -2,8 +2,9 @@
 
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
-import { CheckCircle2, Clock, Flame, BellRing, XCircle, RefreshCw, ArrowLeft } from "lucide-react";
+import { CheckCircle2, Clock, Flame, BellRing, XCircle, RefreshCw, ArrowLeft, Receipt } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import OrderReceiptModal from "@/components/OrderReceiptModal";
 import { formatKarachiTime, formatPKR, paymentLabel } from "@/lib/utils";
 import type { OrderStatus } from "@/types/database";
 
@@ -42,6 +43,7 @@ export default function CustomerOrderStatusClient({
 }) {
   const [order, setOrder] = useState<OrderStatusData>(initialOrder);
   const [refreshing, setRefreshing] = useState(false);
+  const [showReceipt, setShowReceipt] = useState(false);
 
   const fetchLatest = useCallback(async () => {
     setRefreshing(true);
@@ -90,13 +92,23 @@ export default function CustomerOrderStatusClient({
                 Placed at {formatKarachiTime(order.created_at)}
               </p>
             </div>
-            <button
-              onClick={fetchLatest}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
-              Refresh
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setShowReceipt(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <Receipt className="h-3.5 w-3.5" />
+                Receipt / PDF
+              </button>
+              <button
+                onClick={fetchLatest}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
+                Refresh
+              </button>
+            </div>
           </div>
 
           {/* Live Status Tracker */}
@@ -176,6 +188,14 @@ export default function CustomerOrderStatusClient({
           </div>
         </div>
       </div>
+
+      {showReceipt && (
+        <OrderReceiptModal
+          order={order}
+          restaurant={{ name: order.restaurant_name }}
+          onClose={() => setShowReceipt(false)}
+        />
+      )}
     </div>
   );
 }

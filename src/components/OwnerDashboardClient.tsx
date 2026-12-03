@@ -33,6 +33,9 @@ import { createClient } from "@/lib/supabase/client";
 import { updateOwnRestaurantAction } from "@/app/actions/profile";
 import UserProfileMenu from "@/components/UserProfileMenu";
 import BranchSwitcher from "@/components/BranchSwitcher";
+import OrderReceiptModal, {
+  type ReceiptOrderData,
+} from "@/components/OrderReceiptModal";
 import {
   formatKarachiDateTime,
   formatPKR,
@@ -79,6 +82,26 @@ export default function OwnerDashboardClient({
   const [toast, setToast] = useState<string | null>(null);
   const [printMode, setPrintMode] = useState<"all" | string>("all");
   const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [receiptOrder, setReceiptOrder] = useState<ReceiptOrderData | null>(null);
+
+  function openOrderReceipt(o: Order) {
+    setReceiptOrder({
+      id: o.id,
+      order_number: o.order_number,
+      status: o.status,
+      payment_method: o.payment_method,
+      payment_status: o.payment_status,
+      total: Number(o.total),
+      created_at: o.created_at,
+      table_label: o.table?.label || "Table",
+      items: (o.order_items || []).map((i) => ({
+        name: i.name_snapshot,
+        price: Number(i.price_snapshot),
+        quantity: i.quantity,
+        note: i.note,
+      })),
+    });
+  }
 
   // Edit restaurant details modal
   const [editRestOpen, setEditRestOpen] = useState(false);
@@ -720,20 +743,29 @@ export default function OwnerDashboardClient({
                           .join(", ")}
                       </p>
 
-                      <div className="mt-3 flex items-center justify-between border-t border-slate-200/80 pt-2.5">
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-2.5">
                         <span className="text-sm font-extrabold text-slate-900">
                           {formatPKR(o.total)}
                         </span>
-                        {!["cancelled", "rejected", "completed"].includes(
-                          o.status
-                        ) && (
+                        <div className="flex items-center gap-2">
                           <button
-                            onClick={() => handleCancelOrder(o.id)}
-                            className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700"
+                            type="button"
+                            onClick={() => openOrderReceipt(o)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700"
                           >
-                            Cancel Order
+                            <Receipt className="h-3.5 w-3.5" /> Receipt
                           </button>
-                        )}
+                          {!["cancelled", "rejected", "completed"].includes(
+                            o.status
+                          ) && (
+                            <button
+                              onClick={() => handleCancelOrder(o.id)}
+                              className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700"
+                            >
+                              Cancel Order
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   ))
@@ -805,16 +837,25 @@ export default function OwnerDashboardClient({
                             </span>
                           </td>
                           <td className="py-3">
-                            {!["cancelled", "rejected", "completed"].includes(
-                              o.status
-                            ) && (
+                            <div className="flex items-center gap-1.5">
                               <button
-                                onClick={() => handleCancelOrder(o.id)}
-                                className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 transition hover:bg-red-100"
+                                type="button"
+                                onClick={() => openOrderReceipt(o)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
                               >
-                                Cancel
+                                <Receipt className="h-3.5 w-3.5" /> Receipt
                               </button>
-                            )}
+                              {!["cancelled", "rejected", "completed"].includes(
+                                o.status
+                              ) && (
+                                <button
+                                  onClick={() => handleCancelOrder(o.id)}
+                                  className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 transition hover:bg-red-100"
+                                >
+                                  Cancel
+                                </button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       ))
@@ -1396,6 +1437,14 @@ export default function OwnerDashboardClient({
             </form>
           </div>
         </div>
+      )}
+      {receiptOrder && (
+        <OrderReceiptModal
+          order={receiptOrder}
+          restaurant={restaurant}
+          ownerName={profile.full_name}
+          onClose={() => setReceiptOrder(null)}
+        />
       )}
     </div>
   );

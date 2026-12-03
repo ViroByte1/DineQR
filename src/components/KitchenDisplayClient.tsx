@@ -15,10 +15,15 @@ import {
   BellRing,
   Unlock,
   Lock,
+  Play,
+  Receipt,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import UserProfileMenu from "@/components/UserProfileMenu";
 import BranchSwitcher from "@/components/BranchSwitcher";
+import OrderReceiptModal, {
+  type ReceiptOrderData,
+} from "@/components/OrderReceiptModal";
 import { formatKarachiTime, formatPKR, paymentLabel, timeAgo } from "@/lib/utils";
 import type {
   DiningTable,
@@ -28,27 +33,89 @@ import type {
   Restaurant,
 } from "@/types/database";
 
-function playBeep(ctx: AudioContext | null) {
+type SoundStyle = "bell" | "urgent" | "voice";
+
+function playTone(
+  ctx: AudioContext,
+  freq: number,
+  startAt: number,
+  duration: number,
+  volume: number,
+  type: OscillatorType = "triangle"
+) {
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, startAt);
+  gain.gain.setValueAtTime(0.001, startAt);
+  gain.gain.exponentialRampToValueAtTime(volume, startAt + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.001, startAt + duration);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(startAt);
+  osc.stop(startAt + duration + 0.02);
+}
+
+function playKitchenAlert(
+  ctx: AudioContext | null,
+  style: SoundStyle,
+  tableLabel?: string
+) {
   if (!ctx) return;
   try {
     if (ctx.state === "suspended") {
       ctx.resume();
     }
     const now = ctx.currentTime;
-    const tones = [880, 1174.66];
-    tones.forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(freq, now + i * 0.14);
-      gain.gain.setValueAtTime(0.001, now + i * 0.14);
-      gain.gain.exponentialRampToValueAtTime(0.25, now + i * 0.14 + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.14 + 0.25);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + i * 0.14);
-      osc.stop(now + i * 0.14 + 0.26);
+
+    if (style === "urgent") {
+      // Loud 2-round rapid triple kitchen chime
+      const seq = [987.77, 1318.51, 1567.98];
+      [0, 0.52].forEach((offset) => {
+        seq.forEach((freq, i) => {
+          playTone(ctx, freq, now + offset + i * 0.13, 0.22, 0.42, "square");
+        });
+      });
+      return;
+    }
+
+    // "bell" and "voice": rich resonant double service-bell chime
+    const notes = [
+      { freq: 1046.5, at: 0, dur: 0.45 },
+      { freq: 1318.51, at: 0.14, dur: 0.48 },
+      { freq: 1567.98, at: 0.28, dur: 0.65 },
+      { freq: 2093.0, at: 0.28, dur: 0.55 },
+      // Second attention ring
+      { freq: 1567.98, at: 0.68, dur: 0.7 },
+      { freq: 2093.0, at: 0.68, dur: 0.65 },
+    ];
+    notes.forEach((n) => {
+      playTone(ctx, n.freq, now + n.at, n.dur, 0.36, "triangle");
+      playTone(ctx, n.freq * 2, now + n.at, n.dur * 0.6, 0.12, "sine");
     });
+
+    if (
+      style === "voice" &&
+      typeof window !== "undefined" &&
+      "speechSynthesis" in window
+    ) {
+      setTimeout(() => {
+        try {
+          window.speechSynthesis.cancel();
+          const msg = new SpeechSynthesisUtterance(
+            tableLabel
+              ? `New order for ${tableLabel}`
+              : "New kitchen order received"
+          );
+          msg.rate = 1.0;
+          msg.pitch = 1.05;
+          msg.volume = 1;
+          window.speechSynthesis.speak(msg);
+        } catch {
+          // Ignore speech synthesis failures
+        }
+      }, 450);
+    }
   } catch {
     // Ignore audio errors
   }
@@ -71,13 +138,91 @@ export default function KitchenDisplayClient({
   const [orders, setOrders] = useState<Order[]>(initialOrders);
   const [tables, setTables] = useState<DiningTable[]>(initialTables);
   const [filter, setFilter] = useState<"active" | "completed" | "all">("active");
-  const [soundEnabled, setSoundEnabled] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundStyle, setSoundStyle] = useState<SoundStyle>("bell");
+  const [audioUnlocked, setAudioUnlocked] = useState(false);
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [togglingTableId, setTogglingTableId] = useState<string | null>(null);
+  const [receiptOrder, setReceiptOrder] = useState<ReceiptOrderData | null>(null);
   const [, setTick] = useState(0);
 
+  function openOrderReceipt(o: Order) {
+    setReceiptOrder({
+      id: o.id,
+      order_number: o.order_number,
+      status: o.status,
+      payment_method: o.payment_method,
+      payment_status: o.payment_status,
+      total: Number(o.total),
+      created_at: o.created_at,
+      table_label: o.table?.label || "Table",
+      items: (o.order_items || []).map((i) => ({
+        name: i.name_snapshot,
+        price: Number(i.price_snapshot),
+        quantity: i.quantity,
+        note: i.note,
+      })),
+    });
+  }
+
   const audioCtxRef = useRef<AudioContext | null>(null);
-  const soundEnabledRef = useRef(false);
+  const soundEnabledRef = useRef(true);
+  const soundStyleRef = useRef<SoundStyle>("bell");
+  const tablesRef = useRef<DiningTable[]>(initialTables);
+
+  useEffect(() => {
+    tablesRef.current = tables;
+  }, [tables]);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("kitchen_sound_style") as SoundStyle | null;
+      if (saved === "bell" || saved === "urgent" || saved === "voice") {
+        setSoundStyle(saved);
+        soundStyleRef.current = saved;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    const ensureAudioContext = async () => {
+      if (typeof window === "undefined") return;
+      if (!audioCtxRef.current) {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext })
+            .webkitAudioContext;
+        if (AudioCtx) {
+          audioCtxRef.current = new AudioCtx();
+        }
+      }
+      if (audioCtxRef.current) {
+        if (audioCtxRef.current.state === "suspended") {
+          try {
+            await audioCtxRef.current.resume();
+          } catch {
+            // Waiting for user gesture
+          }
+        }
+        if (audioCtxRef.current.state === "running") {
+          setAudioUnlocked(true);
+        }
+      }
+    };
+
+    ensureAudioContext();
+
+    const unlockOnGesture = () => {
+      ensureAudioContext();
+    };
+    window.addEventListener("pointerdown", unlockOnGesture, { passive: true });
+    window.addEventListener("keydown", unlockOnGesture, { passive: true });
+
+    return () => {
+      window.removeEventListener("pointerdown", unlockOnGesture);
+      window.removeEventListener("keydown", unlockOnGesture);
+    };
+  }, []);
 
   const refreshOrders = useCallback(async () => {
     const supabase = createClient();
@@ -116,7 +261,15 @@ export default function KitchenDisplayClient({
         },
         (payload) => {
           if (payload.eventType === "INSERT" && soundEnabledRef.current) {
-            playBeep(audioCtxRef.current);
+            const newRow = payload.new as { table_id?: string } | undefined;
+            const tableMatch = tablesRef.current.find(
+              (t) => t.id === newRow?.table_id
+            );
+            playKitchenAlert(
+              audioCtxRef.current,
+              soundStyleRef.current,
+              tableMatch?.label
+            );
           }
           setTimeout(() => {
             refreshOrders();
@@ -145,7 +298,7 @@ export default function KitchenDisplayClient({
     };
   }, [restaurant.id, refreshOrders, refreshTables]);
 
-  function enableSound() {
+  function toggleSound() {
     if (!audioCtxRef.current && typeof window !== "undefined") {
       const AudioCtx =
         window.AudioContext ||
@@ -154,14 +307,44 @@ export default function KitchenDisplayClient({
       audioCtxRef.current = new AudioCtx();
     }
     if (audioCtxRef.current?.state === "suspended") {
-      audioCtxRef.current.resume();
+      audioCtxRef.current.resume().then(() => setAudioUnlocked(true));
+    } else if (audioCtxRef.current?.state === "running") {
+      setAudioUnlocked(true);
     }
     const next = !soundEnabled;
     setSoundEnabled(next);
     soundEnabledRef.current = next;
     if (next) {
-      playBeep(audioCtxRef.current);
+      playKitchenAlert(audioCtxRef.current, soundStyleRef.current, "Table 1");
     }
+  }
+
+  function handleSoundStyleChange(style: SoundStyle) {
+    setSoundStyle(style);
+    soundStyleRef.current = style;
+    try {
+      localStorage.setItem("kitchen_sound_style", style);
+    } catch {
+      // Ignore
+    }
+    if (soundEnabled) {
+      playKitchenAlert(audioCtxRef.current, style, "Table 1");
+    }
+  }
+
+  function testAlertSound() {
+    if (!audioCtxRef.current && typeof window !== "undefined") {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext })
+          .webkitAudioContext;
+      audioCtxRef.current = new AudioCtx();
+    }
+    if (audioCtxRef.current?.state === "suspended") {
+      audioCtxRef.current.resume().then(() => setAudioUnlocked(true));
+    }
+    setAudioUnlocked(true);
+    playKitchenAlert(audioCtxRef.current, soundStyleRef.current, "Table 1");
   }
 
   async function updateOrderStatus(orderId: string, status: OrderStatus) {
@@ -237,26 +420,50 @@ export default function KitchenDisplayClient({
           />
 
           <div className="flex shrink-0 items-center gap-2">
-            <button
-              onClick={enableSound}
-              className={`inline-flex h-10 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-bold transition sm:px-3.5 ${
-                soundEnabled
-                  ? "bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/20"
-                  : "border border-amber-400/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
-              }`}
-            >
-              {soundEnabled ? (
-                <>
-                  <Volume2 className="h-4 w-4" />
-                  <span className="hidden sm:inline">Sound On</span>
-                </>
-              ) : (
-                <>
-                  <VolumeX className="h-4 w-4" />
-                  <span className="hidden sm:inline">Enable Sound</span>
-                </>
-              )}
-            </button>
+            <div className="flex h-10 items-center overflow-hidden rounded-xl border border-white/15 bg-white/5">
+              <button
+                type="button"
+                onClick={toggleSound}
+                title={soundEnabled ? "Sound Alerts On (click to mute)" : "Sound Muted (click to unmute)"}
+                className={`inline-flex h-full items-center gap-1.5 px-3 text-xs font-bold transition ${
+                  soundEnabled
+                    ? "bg-emerald-500 text-slate-950"
+                    : "text-slate-300 hover:bg-white/10"
+                }`}
+              >
+                {soundEnabled ? (
+                  <>
+                    <Volume2 className="h-4 w-4" />
+                    <span className="hidden sm:inline">Sound On</span>
+                  </>
+                ) : (
+                  <>
+                    <VolumeX className="h-4 w-4" />
+                    <span className="hidden sm:inline">Muted</span>
+                  </>
+                )}
+              </button>
+
+              <select
+                value={soundStyle}
+                onChange={(e) => handleSoundStyleChange(e.target.value as SoundStyle)}
+                aria-label="Alert sound style"
+                className="h-full bg-slate-900 px-2 text-xs font-semibold text-slate-200 outline-none"
+              >
+                <option value="bell">Kitchen Bell</option>
+                <option value="urgent">Urgent Alert</option>
+                <option value="voice">Bell + Voice</option>
+              </select>
+
+              <button
+                type="button"
+                onClick={testAlertSound}
+                title="Test alert sound"
+                className="inline-flex h-full items-center justify-center border-l border-white/10 px-2.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
+              >
+                <Play className="h-3.5 w-3.5" />
+              </button>
+            </div>
 
             <Link
               href={`/owner?restaurantId=${restaurant.id}`}
@@ -277,6 +484,25 @@ export default function KitchenDisplayClient({
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-5">
+        {soundEnabled && !audioUnlocked && (
+          <div
+            onClick={testAlertSound}
+            role="button"
+            tabIndex={0}
+            className="mb-4 flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/15"
+          >
+            <div className="flex items-center gap-2">
+              <Volume2 className="h-4 w-4 shrink-0 text-amber-400" />
+              <span>
+                Sound is enabled—tap anywhere once so your browser allows audio alerts.
+              </span>
+            </div>
+            <span className="shrink-0 rounded-lg bg-amber-400 px-2.5 py-1 text-[11px] font-bold text-slate-950">
+              Test Sound
+            </span>
+          </div>
+        )}
+
         <section className="animate-fade-up mb-6 rounded-2xl border border-white/10 bg-slate-900/80 p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -483,10 +709,19 @@ export default function KitchenDisplayClient({
                     )}
 
                     {["completed", "rejected", "cancelled"].includes(order.status) && (
-                      <div className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-800/70 py-2 text-xs font-semibold text-slate-400">
+                      <div className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-800/70 py-2 text-xs font-semibold text-slate-400">
                         <Clock className="h-3.5 w-3.5" /> Archived ({order.status})
                       </div>
                     )}
+
+                    <button
+                      type="button"
+                      onClick={() => openOrderReceipt(order)}
+                      title="Print / Download Receipt"
+                      className="inline-flex items-center justify-center gap-1 rounded-xl border border-white/15 bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-200 transition hover:bg-white/10"
+                    >
+                      <Receipt className="h-4 w-4" /> Receipt
+                    </button>
                   </div>
                 </article>
               );
@@ -494,6 +729,15 @@ export default function KitchenDisplayClient({
           </div>
         )}
       </main>
+
+      {receiptOrder && (
+        <OrderReceiptModal
+          order={receiptOrder}
+          restaurant={restaurant}
+          ownerName={profile.full_name}
+          onClose={() => setReceiptOrder(null)}
+        />
+      )}
     </div>
   );
 }
