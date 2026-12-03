@@ -1,179 +1,216 @@
 import Link from "next/link";
-import { QrCode, ChefHat, Store, ShieldCheck, ArrowRight, CheckCircle2, AlertTriangle } from "lucide-react";
-import { createClient, isSupabaseEnvSet } from "@/lib/supabase/server";
+import {
+  QrCode,
+  ChefHat,
+  Store,
+  ShieldCheck,
+  ArrowRight,
+  Sparkles,
+  Smartphone,
+  BellRing,
+  Printer,
+} from "lucide-react";
 
-export const dynamic = "force-dynamic";
-
-export default async function HomePage() {
-  const configured = isSupabaseEnvSet();
-  let sampleTableUrl: string | null = null;
-  let sampleRestaurantName = "Lahore Spice House";
-
-  if (configured) {
-    try {
-      const supabase = await createClient();
-      const { data: rest } = await supabase
-        .from("restaurants")
-        .select("id, name, slug")
-        .eq("is_active", true)
-        .limit(1)
-        .maybeSingle();
-
-      if (rest) {
-        sampleRestaurantName = rest.name;
-        const { data: table } = await supabase
-          .from("tables")
-          .select("token")
-          .eq("restaurant_id", rest.id)
-          .eq("is_active", true)
-          .limit(1)
-          .maybeSingle();
-
-        if (table) {
-          sampleTableUrl = `/r/${rest.slug}/t/${table.token}`;
-        }
-      }
-    } catch {
-      // Ignore if DB not seeded yet
-    }
-  }
-
+export default function HomePage() {
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 text-white">
-      <header className="border-b border-white/10 bg-slate-950/70 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4">
+    <div className="min-h-screen bg-slate-950 text-white">
+      {/* Subtle ambient background glow */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div className="absolute -left-24 -top-24 h-80 w-80 rounded-full bg-orange-500/15 blur-3xl" />
+        <div className="absolute -right-24 top-1/3 h-96 w-96 rounded-full bg-amber-500/10 blur-3xl" />
+      </div>
+
+      {/* Header */}
+      <header className="sticky top-0 z-30 border-b border-white/10 bg-slate-950/80 backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-500 text-white shadow-lg shadow-orange-500/30">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-lg shadow-orange-500/30">
               <QrCode className="h-5 w-5" />
             </div>
             <div>
-              <span className="text-lg font-bold tracking-tight">DineQR</span>
-              <span className="ml-2 hidden rounded-full bg-white/10 px-2.5 py-0.5 text-xs text-slate-300 sm:inline">
-                Multi-Restaurant Platform
+              <span className="text-lg font-extrabold tracking-tight">DineQR</span>
+              <span className="ml-2 hidden rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[11px] font-medium text-slate-300 sm:inline">
+                Smart Restaurant Suite
               </span>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+
+          <div className="flex items-center gap-2.5">
             <Link
               href="/login"
-              className="rounded-lg bg-orange-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-orange-600"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 px-4 py-2.5 text-xs font-bold text-white shadow-md shadow-orange-500/25 transition hover:-translate-y-0.5 sm:text-sm"
             >
-              Staff Login
+              Staff Login <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-12 sm:py-16">
-        {!configured ? (
-          <div className="mb-8 flex flex-col gap-3 rounded-2xl border border-amber-400/30 bg-amber-500/10 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-3">
-              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
-              <div>
-                <p className="font-semibold text-amber-200">Supabase connection required</p>
-                <p className="text-sm text-amber-100/80">
-                  Add your Supabase URL, Anon Key, and Service Role Key to <code>.env.local</code> and run the SQL scripts.
-                </p>
+      <main className="relative z-10 mx-auto max-w-6xl px-4 py-10 sm:py-16">
+        {/* Hero */}
+        <section className="animate-fade-up grid items-center gap-10 lg:grid-cols-12">
+          <div className="lg:col-span-7">
+            <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-orange-400/25 bg-orange-500/10 px-3.5 py-1.5 text-xs font-semibold text-orange-300">
+              <Sparkles className="h-3.5 w-3.5" />
+              Contactless QR Dining • Instant Kitchen Sync
+            </div>
+
+            <h1 className="text-3xl font-extrabold tracking-tight sm:text-5xl sm:leading-[1.1]">
+              Scan. Order. Cook.{" "}
+              <span className="bg-gradient-to-r from-orange-400 to-amber-300 bg-clip-text text-transparent">
+                Zero App Download.
+              </span>
+            </h1>
+
+            <p className="mt-4 max-w-xl text-sm leading-relaxed text-slate-300 sm:text-base">
+              Turn every dining table into a fast digital ordering experience. Guests scan the table QR,
+              order in seconds, and tickets appear live in your kitchen with sound alerts—built for
+              single restaurants and multi-branch food chains.
+            </p>
+
+            <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
+              <Link
+                href="/login"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-orange-500/25 transition hover:-translate-y-0.5"
+              >
+                Open Staff Portal <ArrowRight className="h-4 w-4" />
+              </Link>
+              <Link
+                href="/kitchen"
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-6 py-3.5 text-sm font-semibold text-slate-200 transition hover:bg-white/10"
+              >
+                <ChefHat className="h-4 w-4 text-orange-400" /> Kitchen Display
+              </Link>
+            </div>
+          </div>
+
+          {/* Right Live Preview Card */}
+          <div className="lg:col-span-5">
+            <div className="rounded-3xl border border-white/10 bg-gradient-to-b from-white/10 to-white/5 p-5 shadow-2xl backdrop-blur">
+              <div className="mb-4 flex items-center justify-between border-b border-white/10 pb-3">
+                <div className="flex items-center gap-2">
+                  <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400" />
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                    Live Order Flow
+                  </span>
+                </div>
+                <span className="rounded-full bg-orange-500/20 px-2.5 py-0.5 text-[11px] font-bold text-orange-300">
+                  Table #04
+                </span>
+              </div>
+
+              <div className="space-y-3">
+                <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-slate-900/80 p-3.5">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-500/20 text-orange-400">
+                    <Smartphone className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-white">1. Guest Scans Table QR</p>
+                    <p className="text-xs text-slate-400">
+                      Opens mobile menu automatically with Cash, JazzCash &amp; Easypaisa
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-slate-900/80 p-3.5">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-500/20 text-blue-400">
+                    <BellRing className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-white">2. Kitchen Alerts in Real Time</p>
+                    <p className="text-xs text-slate-400">
+                      Audio chime + large table number with Preparing &amp; Ready controls
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-slate-900/80 p-3.5">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-400">
+                    <Printer className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-white">3. Print QRs &amp; Track Sales</p>
+                    <p className="text-xs text-slate-400">
+                      Download PNG/print table tents and monitor daily revenue live
+                    </p>
+                  </div>
+                </div>
               </div>
             </div>
+          </div>
+        </section>
+
+        {/* 4 Modules Grid */}
+        <section className="mt-14">
+          <div className="mb-5 flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <h2 className="text-xl font-bold sm:text-2xl">Everything in One Platform</h2>
+              <p className="mt-1 text-sm text-slate-400">
+                Dedicated, mobile-friendly portals for guests, kitchen staff, restaurant owners, and chain admins.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="animate-fade-up rounded-2xl border border-white/10 bg-white/5 p-5 transition hover:-translate-y-0.5 hover:border-orange-500/40 hover:bg-white/[0.08]">
+              <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-orange-500/20 text-orange-400">
+                <QrCode className="h-5 w-5" />
+              </div>
+              <h3 className="text-base font-bold">1. Customer Menu</h3>
+              <p className="mt-1.5 text-sm text-slate-400">
+                Mobile-first category menu opened straight from the table QR with live order status tracking.
+              </p>
+            </div>
+
             <Link
-              href="/setup"
-              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-amber-300"
+              href="/kitchen"
+              className="animate-fade-up group rounded-2xl border border-white/10 bg-white/5 p-5 transition hover:-translate-y-0.5 hover:border-blue-500/40 hover:bg-white/[0.08]"
             >
-              View Setup Guide <ArrowRight className="h-4 w-4" />
+              <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/20 text-blue-400">
+                <ChefHat className="h-5 w-5" />
+              </div>
+              <h3 className="flex items-center justify-between text-base font-bold">
+                2. Kitchen Display
+                <ArrowRight className="h-4 w-4 text-slate-500 transition group-hover:translate-x-1 group-hover:text-white" />
+              </h3>
+              <p className="mt-1.5 text-sm text-slate-400">
+                Instant order board with large table numbers, open/close table controls, and new-order chimes.
+              </p>
+            </Link>
+
+            <Link
+              href="/owner"
+              className="animate-fade-up group rounded-2xl border border-white/10 bg-white/5 p-5 transition hover:-translate-y-0.5 hover:border-emerald-500/40 hover:bg-white/[0.08]"
+            >
+              <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-400">
+                <Store className="h-5 w-5" />
+              </div>
+              <h3 className="flex items-center justify-between text-base font-bold">
+                3. Owner Portal
+                <ArrowRight className="h-4 w-4 text-slate-500 transition group-hover:translate-x-1 group-hover:text-white" />
+              </h3>
+              <p className="mt-1.5 text-sm text-slate-400">
+                Manage dishes &amp; food photos, print table QR cards, switch branches, and track daily sales.
+              </p>
+            </Link>
+
+            <Link
+              href="/admin"
+              className="animate-fade-up group rounded-2xl border border-white/10 bg-white/5 p-5 transition hover:-translate-y-0.5 hover:border-purple-500/40 hover:bg-white/[0.08]"
+            >
+              <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-purple-500/20 text-purple-400">
+                <ShieldCheck className="h-5 w-5" />
+              </div>
+              <h3 className="flex items-center justify-between text-base font-bold">
+                4. Super Admin
+                <ArrowRight className="h-4 w-4 text-slate-500 transition group-hover:translate-x-1 group-hover:text-white" />
+              </h3>
+              <p className="mt-1.5 text-sm text-slate-400">
+                Onboard restaurants &amp; food chains, manage access, reset passwords, and monitor menu alerts.
+              </p>
             </Link>
           </div>
-        ) : (
-          <div className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/25 bg-emerald-500/10 p-4">
-            <div className="flex items-center gap-2.5 text-sm text-emerald-200">
-              <CheckCircle2 className="h-5 w-5 text-emerald-400" />
-              <span>Supabase connected. Ready for live QR ordering &amp; real-time kitchen sync.</span>
-            </div>
-            {sampleTableUrl && (
-              <Link
-                href={sampleTableUrl}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400"
-              >
-                Open {sampleRestaurantName} Table 1 <ArrowRight className="h-4 w-4" />
-              </Link>
-            )}
-          </div>
-        )}
-
-        <div className="max-w-2xl">
-          <h1 className="text-3xl font-extrabold tracking-tight sm:text-5xl">
-            Scan. Order. Cook.{" "}
-            <span className="text-orange-400">Zero App Download.</span>
-          </h1>
-          <p className="mt-4 text-base text-slate-300 sm:text-lg">
-            Complete QR table ordering built on Next.js and Supabase Realtime—with table-session protection,
-            live Kitchen Display with sound alerts, printable QR table cards, and Super Admin control.
-          </p>
-        </div>
-
-        <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
-            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-orange-500/20 text-orange-400">
-              <QrCode className="h-5 w-5" />
-            </div>
-            <h2 className="text-lg font-bold">1. Customer Menu</h2>
-            <p className="mt-1.5 text-sm text-slate-400">
-              Mobile-first menu accessed via unique table QR token with live order tracker and simulated Cash / JazzCash / Easypaisa.
-            </p>
-            <p className="mt-3 text-xs font-mono text-orange-300">/r/[slug]/t/[token]</p>
-          </div>
-
-          <Link
-            href="/kitchen"
-            className="group rounded-2xl border border-white/10 bg-white/5 p-5 transition hover:border-orange-500/50 hover:bg-white/10"
-          >
-            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/20 text-blue-400">
-              <ChefHat className="h-5 w-5" />
-            </div>
-            <h2 className="flex items-center justify-between text-lg font-bold">
-              2. Kitchen Display
-              <ArrowRight className="h-4 w-4 text-slate-500 transition group-hover:translate-x-1 group-hover:text-white" />
-            </h2>
-            <p className="mt-1.5 text-sm text-slate-400">
-              Real-time order board with large table numbers, open/close table controls, reject option, and new-order chime.
-            </p>
-            <p className="mt-3 text-xs font-mono text-blue-300">/kitchen</p>
-          </Link>
-
-          <Link
-            href="/owner"
-            className="group rounded-2xl border border-white/10 bg-white/5 p-5 transition hover:border-orange-500/50 hover:bg-white/10"
-          >
-            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-400">
-              <Store className="h-5 w-5" />
-            </div>
-            <h2 className="flex items-center justify-between text-lg font-bold">
-              3. Owner Dashboard
-              <ArrowRight className="h-4 w-4 text-slate-500 transition group-hover:translate-x-1 group-hover:text-white" />
-            </h2>
-            <p className="mt-1.5 text-sm text-slate-400">
-              Manage categories, dishes &amp; photos, generate &amp; print table QR cards, view Karachi-day sales, and cancel orders.
-            </p>
-            <p className="mt-3 text-xs font-mono text-emerald-300">/owner</p>
-          </Link>
-
-          <Link
-            href="/admin"
-            className="group rounded-2xl border border-white/10 bg-white/5 p-5 transition hover:border-orange-500/50 hover:bg-white/10"
-          >
-            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-purple-500/20 text-purple-400">
-              <ShieldCheck className="h-5 w-5" />
-            </div>
-            <h2 className="flex items-center justify-between text-lg font-bold">
-              4. Super Admin
-              <ArrowRight className="h-4 w-4 text-slate-500 transition group-hover:translate-x-1 group-hover:text-white" />
-            </h2>
-            <p className="mt-1.5 text-sm text-slate-400">
-              Create restaurants &amp; owner accounts, seed initial menus, reset passwords, toggle active status, and monitor menu alerts.
-            </p>
-            <p className="mt-3 text-xs font-mono text-purple-300">/admin</p>
-          </Link>
-        </div>
+        </section>
       </main>
     </div>
   );
