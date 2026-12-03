@@ -517,7 +517,7 @@ export default function OwnerDashboardClient({
             )}
             <Link
               href={`/kitchen?restaurantId=${restaurant.id}`}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-800"
+              className="hidden items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-800 md:inline-flex"
             >
               <ChefHat className="h-4 w-4 text-orange-400" />
               <span>Kitchen Display</span>
@@ -530,8 +530,8 @@ export default function OwnerDashboardClient({
           </div>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="no-scrollbar mx-auto flex max-w-6xl gap-2 overflow-x-auto px-4 pb-3">
+        {/* Desktop Navigation Tabs (Mobile uses bottom thumb bar) */}
+        <div className="no-scrollbar mx-auto hidden max-w-6xl gap-2 overflow-x-auto px-4 pb-3 md:flex">
           {[
             { id: "sales", label: "Today's Sales & Orders", icon: <TrendingUp className="h-4 w-4" /> },
             { id: "menu", label: "Menu & Categories", icon: <Utensils className="h-4 w-4" /> },
@@ -554,13 +554,13 @@ export default function OwnerDashboardClient({
       </header>
 
       {toast && (
-        <div className="no-print animate-slide-up fixed bottom-5 right-5 z-50 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-xl">
+        <div className="no-print animate-slide-up fixed bottom-20 left-4 right-4 z-50 rounded-xl bg-slate-900 px-4 py-2.5 text-center text-sm font-semibold text-white shadow-xl md:bottom-5 md:left-auto md:right-5 md:text-left">
           {toast}
         </div>
       )}
 
       {/* Main Screen Content */}
-      <main className="no-print mx-auto max-w-6xl space-y-6 px-4 py-6">
+      <main className="no-print mx-auto max-w-6xl space-y-6 px-4 py-5 pb-24 md:py-6 md:pb-8">
         {/* Restaurant Profile & Quick Actions Banner */}
         <section className="animate-fade-up flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs sm:p-5">
           <div className="flex items-center gap-4">
@@ -688,7 +688,79 @@ export default function OwnerDashboardClient({
                 </span>
               </div>
 
-              <div className="overflow-x-auto">
+              {/* Mobile Orders List */}
+              <div className="space-y-3 md:hidden">
+                {orders.length === 0 ? (
+                  <div className="py-8 text-center">
+                    <p className="font-semibold text-slate-700">
+                      No orders received yet
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Open a table on Kitchen Display, then scan a Table QR from the Tables tab.
+                    </p>
+                  </div>
+                ) : (
+                  orders.map((o) => (
+                    <div
+                      key={o.id}
+                      className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-sm font-extrabold">
+                              {o.order_number}
+                            </span>
+                            <span className="rounded-md bg-slate-900 px-2 py-0.5 text-[11px] font-bold text-white">
+                              {o.table?.label || "-"}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-slate-500">
+                            {formatKarachiDateTime(o.created_at)} •{" "}
+                            {paymentLabel(o.payment_method)}
+                          </p>
+                        </div>
+                        <span
+                          className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                            o.status === "completed"
+                              ? "bg-emerald-100 text-emerald-700"
+                              : o.status === "cancelled" || o.status === "rejected"
+                              ? "bg-red-100 text-red-700"
+                              : "bg-amber-100 text-amber-800"
+                          }`}
+                        >
+                          {o.status}
+                        </span>
+                      </div>
+
+                      <p className="mt-2 text-xs text-slate-700">
+                        {(o.order_items || [])
+                          .map((i) => `${i.quantity}× ${i.name_snapshot}`)
+                          .join(", ")}
+                      </p>
+
+                      <div className="mt-3 flex items-center justify-between border-t border-slate-200/80 pt-2.5">
+                        <span className="text-sm font-extrabold text-slate-900">
+                          {formatPKR(o.total)}
+                        </span>
+                        {!["cancelled", "rejected", "completed"].includes(
+                          o.status
+                        ) && (
+                          <button
+                            onClick={() => handleCancelOrder(o.id)}
+                            className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700"
+                          >
+                            Cancel Order
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Desktop Orders Table */}
+              <div className="hidden overflow-x-auto md:block">
                 <table className="w-full text-left text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
@@ -784,7 +856,7 @@ export default function OwnerDashboardClient({
                     value={catName}
                     onChange={(e) => setCatName(e.target.value)}
                     placeholder="Category name"
-                    className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-orange-500"
+                    className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-base outline-none focus:border-orange-500 sm:text-sm"
                     required
                   />
                   <input
@@ -792,7 +864,7 @@ export default function OwnerDashboardClient({
                     value={catOrder}
                     onChange={(e) => setCatOrder(e.target.value)}
                     placeholder="#"
-                    className="w-16 rounded-xl border border-slate-300 px-2.5 py-2 text-sm outline-none focus:border-orange-500"
+                    className="w-16 rounded-xl border border-slate-300 px-2.5 py-2 text-base outline-none focus:border-orange-500 sm:text-sm"
                   />
                   <button
                     type="submit"
@@ -834,10 +906,10 @@ export default function OwnerDashboardClient({
                     value={itemName}
                     onChange={(e) => setItemName(e.target.value)}
                     placeholder="Dish name (e.g. Chicken Karahi)"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-orange-500"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-base outline-none focus:border-orange-500 sm:text-sm"
                     required
                   />
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <input
                       type="number"
                       min="0"
@@ -845,13 +917,13 @@ export default function OwnerDashboardClient({
                       value={itemPrice}
                       onChange={(e) => setItemPrice(e.target.value)}
                       placeholder="Price (Rs.)"
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-orange-500"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-base outline-none focus:border-orange-500 sm:text-sm"
                       required
                     />
                     <select
                       value={itemCatId}
                       onChange={(e) => setItemCatId(e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-orange-500"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-base outline-none focus:border-orange-500 sm:text-sm"
                     >
                       <option value="">No category</option>
                       {categories.map((c) => (
@@ -916,7 +988,79 @@ export default function OwnerDashboardClient({
               <h2 className="mb-4 text-base font-bold">
                 Menu Items ({items.length})
               </h2>
-              <div className="overflow-x-auto">
+
+              {/* Mobile Menu Item Cards */}
+              <div className="space-y-3 md:hidden">
+                {items.map((item) => {
+                  const catName =
+                    categories.find((c) => c.id === item.category_id)?.name ||
+                    "Uncategorized";
+                  return (
+                    <div
+                      key={item.id}
+                      className="rounded-xl border border-slate-200 bg-slate-50/70 p-3"
+                    >
+                      <div className="flex items-center gap-3">
+                        {item.photo_url ? (
+                          <img
+                            src={item.photo_url}
+                            alt={item.name}
+                            className="h-14 w-14 shrink-0 rounded-xl object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-white text-slate-400">
+                            <Utensils className="h-5 w-5" />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-bold">{item.name}</p>
+                          <p className="text-xs text-slate-500">{catName}</p>
+                          <p className="mt-0.5 text-sm font-extrabold text-orange-600">
+                            {formatPKR(item.price)}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-200/80 pt-2.5">
+                        <button
+                          onClick={() => toggleAvailability(item)}
+                          className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold ${
+                            item.is_available
+                              ? "bg-emerald-100 text-emerald-700"
+                              : "bg-slate-200 text-slate-600"
+                          }`}
+                        >
+                          {item.is_available ? (
+                            <>
+                              <CheckCircle2 className="h-3.5 w-3.5" /> Available
+                            </>
+                          ) : (
+                            <>
+                              <XCircle className="h-3.5 w-3.5" /> Sold Out
+                            </>
+                          )}
+                        </button>
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => startEditItem(item)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" /> Edit
+                          </button>
+                          <button
+                            onClick={() => handleDeleteItem(item.id)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Menu Items Table */}
+              <div className="hidden overflow-x-auto md:block">
                 <table className="w-full text-left text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
@@ -1010,19 +1154,19 @@ export default function OwnerDashboardClient({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
               <form
                 onSubmit={handleAddTable}
-                className="flex flex-1 flex-wrap items-center gap-2"
+                className="flex w-full flex-col gap-2 sm:flex-1 sm:flex-row sm:items-center"
               >
                 <input
                   value={newTableLabel}
                   onChange={(e) => setNewTableLabel(e.target.value)}
                   placeholder="Table name/number (e.g. Table 6, VIP 1)"
-                  className="min-w-[200px] flex-1 rounded-xl border border-slate-300 px-3.5 py-2 text-sm outline-none focus:border-orange-500"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-base outline-none focus:border-orange-500 sm:flex-1 sm:text-sm"
                   required
                 />
                 <button
                   type="submit"
                   disabled={addingTable}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-orange-500 px-4 py-2 text-sm font-bold text-white hover:bg-orange-600"
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-orange-500 px-4 py-2.5 text-sm font-bold text-white hover:bg-orange-600 sm:w-auto sm:py-2"
                 >
                   <Plus className="h-4 w-4" /> Add Table
                 </button>
@@ -1030,7 +1174,7 @@ export default function OwnerDashboardClient({
 
               <button
                 onClick={handlePrintAll}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-sm font-bold text-white hover:bg-slate-800"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white hover:bg-slate-800 sm:w-auto sm:py-2"
               >
                 <Printer className="h-4 w-4" /> Print All QR Cards
               </button>
@@ -1097,6 +1241,44 @@ export default function OwnerDashboardClient({
           </div>
         )}
       </main>
+
+      {/* Mobile Bottom Thumb Navigation Bar */}
+      <nav className="no-print fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-slate-200 bg-white/95 backdrop-blur-md md:hidden">
+        <button
+          onClick={() => setTab("sales")}
+          className={`flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-bold ${
+            tab === "sales" ? "text-orange-600" : "text-slate-500"
+          }`}
+        >
+          <TrendingUp className="h-4 w-4" />
+          <span>Sales</span>
+        </button>
+        <button
+          onClick={() => setTab("menu")}
+          className={`flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-bold ${
+            tab === "menu" ? "text-orange-600" : "text-slate-500"
+          }`}
+        >
+          <Utensils className="h-4 w-4" />
+          <span>Menu</span>
+        </button>
+        <button
+          onClick={() => setTab("tables")}
+          className={`flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-bold ${
+            tab === "tables" ? "text-orange-600" : "text-slate-500"
+          }`}
+        >
+          <QrCode className="h-4 w-4" />
+          <span>Tables/QR</span>
+        </button>
+        <Link
+          href={`/kitchen?restaurantId=${restaurant.id}`}
+          className="flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-bold text-slate-700"
+        >
+          <ChefHat className="h-4 w-4 text-orange-500" />
+          <span>Kitchen</span>
+        </Link>
+      </nav>
 
       {/* Dedicated Print-Only View */}
       <section className="print-only hidden p-6">

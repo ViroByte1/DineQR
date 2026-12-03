@@ -111,7 +111,7 @@ export default function CustomerOrderStatusClient({
               </div>
             </div>
           ) : (
-            <div className="mt-6 grid grid-cols-4 gap-2">
+            <div className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {STEPS.map((step, idx) => {
                 const done = currentStepIdx >= idx;
                 const active = currentStepIdx === idx;

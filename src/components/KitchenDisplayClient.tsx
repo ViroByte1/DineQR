@@ -256,7 +256,7 @@ export default function KitchenDisplayClient({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             {restaurants.length > 1 && (
               <select
                 value={restaurant.id}
@@ -264,7 +264,7 @@ export default function KitchenDisplayClient({
                   router.push(`/kitchen?restaurantId=${e.target.value}`)
                 }
                 aria-label="Switch Restaurant Branch"
-                className="rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-xs font-bold text-white outline-none focus:border-orange-500"
+                className="min-h-[40px] flex-1 rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-base font-bold text-white outline-none focus:border-orange-500 sm:flex-none sm:text-xs"
               >
                 {restaurants.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -275,7 +275,7 @@ export default function KitchenDisplayClient({
             )}
             <button
               onClick={enableSound}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+              className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition sm:flex-none ${
                 soundEnabled
                   ? "bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/20"
                   : "border border-amber-400/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
@@ -327,13 +327,13 @@ export default function KitchenDisplayClient({
               No active tables configured. Add tables in Owner Dashboard.
             </p>
           ) : (
-            <div className="flex flex-wrap gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
               {tables.map((t) => (
                 <button
                   key={t.id}
                   disabled={togglingTableId === t.id}
                   onClick={() => toggleTableOpen(t)}
-                  className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition active:scale-95 ${
+                  className={`inline-flex min-h-[44px] items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-bold transition active:scale-95 sm:justify-start sm:px-3.5 ${
                     t.is_open
                       ? "border-emerald-400/40 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30"
                       : "border-white/10 bg-slate-800 text-slate-300 hover:bg-slate-700"
@@ -361,7 +361,7 @@ export default function KitchenDisplayClient({
         </section>
 
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex gap-2">
+          <div className="no-scrollbar flex w-full gap-2 overflow-x-auto pb-1 sm:w-auto">
             {(
               [
                 { id: "active", label: `Active (${activeCount})` },
@@ -372,7 +372,7 @@ export default function KitchenDisplayClient({
               <button
                 key={tab.id}
                 onClick={() => setFilter(tab.id)}
-                className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+                className={`shrink-0 rounded-xl px-4 py-2.5 text-xs font-bold transition sm:py-2 ${
                   filter === tab.id
                     ? "bg-orange-500 text-white shadow-sm shadow-orange-500/25"
                     : "border border-white/10 bg-slate-900 text-slate-300 hover:bg-slate-800"

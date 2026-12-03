@@ -374,7 +374,7 @@ export default function SuperAdminClient({
       </header>
 
       {toast && (
-        <div className="animate-slide-up fixed bottom-5 right-5 z-50 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-xl">
+        <div className="animate-slide-up fixed bottom-5 left-4 right-4 z-50 rounded-xl bg-slate-900 px-4 py-2.5 text-center text-sm font-semibold text-white shadow-xl md:left-auto md:right-5 md:text-left">
           {toast}
         </div>
       )}
@@ -430,7 +430,105 @@ export default function SuperAdminClient({
               Assign multiple branches to one owner for a food chain—each owner sees only their own restaurants.
             </span>
           </div>
-          <div className="overflow-x-auto">
+          {/* Mobile Restaurant Cards */}
+          <div className="space-y-3 md:hidden">
+            {restaurants.map((r) => {
+              const owner = findOwnerForRestaurant(r.id);
+              const branchCount = owner ? countOwnerBranches(owner.id) : 0;
+              const stat = salesStats.byRest.get(r.id) || {
+                today: 0,
+                total: 0,
+              };
+              return (
+                <div
+                  key={r.id}
+                  className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      {r.logo_url ? (
+                        <img
+                          src={r.logo_url}
+                          alt={r.name}
+                          className="h-10 w-10 shrink-0 rounded-xl border border-slate-200 object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-purple-50 text-purple-600">
+                          <Store className="h-4 w-4" />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate font-bold">{r.name}</p>
+                        <p className="truncate text-xs text-slate-500">
+                          {owner ? `${owner.full_name || "Owner"} • ${owner.email}` : "Unassigned"}
+                        </p>
+                        {branchCount > 1 && (
+                          <span className="mt-0.5 inline-block rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                            Chain ({branchCount} branches)
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                        r.is_active
+                          ? "bg-emerald-100 text-emerald-700"
+                          : "bg-red-100 text-red-700"
+                      }`}
+                    >
+                      {r.is_active ? "Active" : "Closed"}
+                    </span>
+                  </div>
+
+                  <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-white p-2.5 text-xs">
+                    <div>
+                      <span className="text-slate-400">Today</span>
+                      <p className="font-bold text-slate-900">
+                        {formatPKR(stat.today)}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-slate-400">Total</span>
+                      <p className="font-bold text-slate-900">
+                        {formatPKR(stat.total)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 flex gap-2">
+                    <button
+                      onClick={() => toggleRestaurantActive(r)}
+                      className={`inline-flex flex-1 items-center justify-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold ${
+                        r.is_active
+                          ? "border-red-200 bg-red-50 text-red-700"
+                          : "border-emerald-200 bg-emerald-50 text-emerald-700"
+                      }`}
+                    >
+                      <Power className="h-3.5 w-3.5" />
+                      {r.is_active ? "Deactivate" : "Activate"}
+                    </button>
+                    {owner && (
+                      <button
+                        onClick={() =>
+                          setResetTarget({
+                            userId: owner.id,
+                            email: owner.email || "",
+                            restaurantName: r.name,
+                          })
+                        }
+                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
+                      >
+                        <KeyRound className="h-3.5 w-3.5" /> Reset Pass
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop Restaurants Table */}
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
@@ -653,19 +751,19 @@ export default function SuperAdminClient({
                   value={rName}
                   onChange={(e) => setRName(e.target.value)}
                   placeholder="Restaurant / Branch Name *"
-                  className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  className="rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:py-2 sm:text-sm"
                 />
                 <input
                   value={rPhone}
                   onChange={(e) => setRPhone(e.target.value)}
                   placeholder="Phone (e.g. +92 300 ...)"
-                  className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  className="rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:py-2 sm:text-sm"
                 />
                 <input
                   value={rAddress}
                   onChange={(e) => setRAddress(e.target.value)}
                   placeholder="Address"
-                  className="rounded-xl border border-slate-300 px-3 py-2 text-sm sm:col-span-2"
+                  className="rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:col-span-2 sm:py-2 sm:text-sm"
                 />
               </div>
 
@@ -718,7 +816,7 @@ export default function SuperAdminClient({
                   <select
                     value={existingOwnerId}
                     onChange={(e) => setExistingOwnerId(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:text-sm"
                   >
                     {owners.map((o) => (
                       <option key={o.id} value={o.id}>
@@ -733,7 +831,7 @@ export default function SuperAdminClient({
                       value={ownerName}
                       onChange={(e) => setOwnerName(e.target.value)}
                       placeholder="Owner Name *"
-                      className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                      className="rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:py-2 sm:text-sm"
                     />
                     <input
                       required={ownerMode === "new"}
@@ -741,7 +839,7 @@ export default function SuperAdminClient({
                       value={ownerEmail}
                       onChange={(e) => setOwnerEmail(e.target.value)}
                       placeholder="Owner Email *"
-                      className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                      className="rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:py-2 sm:text-sm"
                     />
                     <input
                       required={ownerMode === "new"}
@@ -749,7 +847,7 @@ export default function SuperAdminClient({
                       value={tempPassword}
                       onChange={(e) => setTempPassword(e.target.value)}
                       placeholder="Temp Password (6+ chars) *"
-                      className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                      className="rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:py-2 sm:text-sm"
                     />
                   </div>
                 )}
@@ -774,9 +872,12 @@ export default function SuperAdminClient({
                   </button>
                 </div>
 
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {menuRows.map((row, idx) => (
-                    <div key={idx} className="grid grid-cols-12 gap-2">
+                    <div
+                      key={idx}
+                      className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 sm:grid-cols-12 sm:border-0 sm:bg-transparent sm:p-0"
+                    >
                       <input
                         value={row.category}
                         onChange={(e) =>
@@ -787,7 +888,7 @@ export default function SuperAdminClient({
                           )
                         }
                         placeholder="Category"
-                        className="col-span-4 rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs"
+                        className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-base sm:col-span-4 sm:py-1.5 sm:text-xs"
                       />
                       <input
                         value={row.name}
@@ -799,33 +900,35 @@ export default function SuperAdminClient({
                           )
                         }
                         placeholder="Dish Name"
-                        className="col-span-5 rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs"
+                        className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-base sm:col-span-5 sm:py-1.5 sm:text-xs"
                       />
-                      <input
-                        type="number"
-                        min={0}
-                        value={row.price}
-                        onChange={(e) =>
-                          setMenuRows((prev) =>
-                            prev.map((r, i) =>
-                              i === idx
-                                ? { ...r, price: Number(e.target.value) }
-                                : r
+                      <div className="flex gap-2 sm:col-span-3">
+                        <input
+                          type="number"
+                          min={0}
+                          value={row.price}
+                          onChange={(e) =>
+                            setMenuRows((prev) =>
+                              prev.map((r, i) =>
+                                i === idx
+                                  ? { ...r, price: Number(e.target.value) }
+                                  : r
+                              )
                             )
-                          )
-                        }
-                        placeholder="Price"
-                        className="col-span-2 rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs"
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setMenuRows((prev) => prev.filter((_, i) => i !== idx))
-                        }
-                        className="col-span-1 flex items-center justify-center rounded-xl text-slate-400 hover:text-red-600"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                          }
+                          placeholder="Price"
+                          className="flex-1 rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-base sm:py-1.5 sm:text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMenuRows((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="flex items-center justify-center rounded-xl border border-red-200 bg-red-50 px-3 text-red-600 sm:border-0 sm:bg-transparent sm:px-1 sm:text-slate-400 sm:hover:text-red-600"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -866,7 +969,7 @@ export default function SuperAdminClient({
                 value={adminName}
                 onChange={(e) => setAdminName(e.target.value)}
                 placeholder="Full Name"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base sm:text-sm"
               />
               <input
                 required
@@ -874,7 +977,7 @@ export default function SuperAdminClient({
                 value={adminEmail}
                 onChange={(e) => setAdminEmail(e.target.value)}
                 placeholder="Email"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base sm:text-sm"
               />
               <input
                 required
@@ -883,7 +986,7 @@ export default function SuperAdminClient({
                 value={adminPass}
                 onChange={(e) => setAdminPass(e.target.value)}
                 placeholder="Password (min 6 characters)"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base sm:text-sm"
               />
               <button
                 type="submit"
@@ -914,7 +1017,7 @@ export default function SuperAdminClient({
                 value={newPass}
                 onChange={(e) => setNewPass(e.target.value)}
                 placeholder="New password (min 6 characters)"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base sm:text-sm"
               />
               <div className="flex gap-2">
                 <button

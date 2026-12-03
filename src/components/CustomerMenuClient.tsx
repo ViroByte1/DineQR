@@ -267,7 +267,7 @@ export default function CustomerMenuClient({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search dishes..."
-            className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-sm outline-none transition focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15"
+            className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-base outline-none transition focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15 sm:text-sm"
           />
         </div>
 
@@ -467,7 +467,7 @@ export default function CustomerMenuClient({
                       onChange={(e) => updateNote(item.id, e.target.value)}
                       placeholder="Optional note (e.g. less spicy, no onions)"
                       maxLength={200}
-                      className="mt-2 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs outline-none focus:border-orange-400 focus:bg-white"
+                      className="mt-2 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-base outline-none focus:border-orange-400 focus:bg-white sm:py-1.5 sm:text-xs"
                     />
                   </div>
                 ))
