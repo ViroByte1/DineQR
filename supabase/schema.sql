@@ -241,6 +241,12 @@ create policy "restaurants_owner_select" on public.restaurants
   for select to authenticated
   using (public.has_restaurant_access(id));
 
+drop policy if exists "restaurants_owner_update" on public.restaurants;
+create policy "restaurants_owner_update" on public.restaurants
+  for update to authenticated
+  using (public.has_restaurant_access(id))
+  with check (public.has_restaurant_access(id));
+
 -- profiles
 drop policy if exists "profiles_super_admin_all" on public.profiles;
 create policy "profiles_super_admin_all" on public.profiles
@@ -252,6 +258,12 @@ drop policy if exists "profiles_self_select" on public.profiles;
 create policy "profiles_self_select" on public.profiles
   for select to authenticated
   using (id = auth.uid());
+
+drop policy if exists "profiles_self_update" on public.profiles;
+create policy "profiles_self_update" on public.profiles
+  for update to authenticated
+  using (id = auth.uid())
+  with check (id = auth.uid());
 
 -- owner_restaurants
 drop policy if exists "owner_restaurants_super_admin_all" on public.owner_restaurants;

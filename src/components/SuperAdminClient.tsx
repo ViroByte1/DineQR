@@ -17,6 +17,7 @@ import {
   UserPlus,
   Wallet,
   TrendingUp,
+  Edit3,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import UserProfileMenu from "@/components/UserProfileMenu";
@@ -24,6 +25,7 @@ import {
   createRestaurantWithOwnerAction,
   createSuperAdminAction,
   resetOwnerPasswordAction,
+  updateRestaurantAndOwnerAction,
   type InitialMenuInput,
 } from "@/app/admin/actions";
 import {
@@ -98,6 +100,20 @@ export default function SuperAdminClient({
   } | null>(null);
   const [newPass, setNewPass] = useState("");
   const [resetting, setResetting] = useState(false);
+
+  // Edit restaurant & owner details modal
+  const [editTarget, setEditTarget] = useState<{
+    restaurantId: string;
+    name: string;
+    address: string;
+    phone: string;
+    logoFile: File | null;
+    ownerUserId: string;
+    ownerName: string;
+    ownerEmail: string;
+    newPassword: string;
+  } | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   useEffect(() => {
     const supabase = createClient();
@@ -507,6 +523,24 @@ export default function SuperAdminClient({
                       <Power className="h-3.5 w-3.5" />
                       {r.is_active ? "Deactivate" : "Activate"}
                     </button>
+                    <button
+                      onClick={() =>
+                        setEditTarget({
+                          restaurantId: r.id,
+                          name: r.name,
+                          address: r.address || "",
+                          phone: r.phone || "",
+                          logoFile: null,
+                          ownerUserId: owner?.id || "",
+                          ownerName: owner?.full_name || "",
+                          ownerEmail: owner?.email || "",
+                          newPassword: "",
+                        })
+                      }
+                      className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" /> Edit
+                    </button>
                     {owner && (
                       <button
                         onClick={() =>
@@ -617,6 +651,25 @@ export default function SuperAdminClient({
                           >
                             <Power className="h-3.5 w-3.5" />
                             {r.is_active ? "Deactivate" : "Activate"}
+                          </button>
+
+                          <button
+                            onClick={() =>
+                              setEditTarget({
+                                restaurantId: r.id,
+                                name: r.name,
+                                address: r.address || "",
+                                phone: r.phone || "",
+                                logoFile: null,
+                                ownerUserId: owner?.id || "",
+                                ownerName: owner?.full_name || "",
+                                ownerEmail: owner?.email || "",
+                                newPassword: "",
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" /> Edit
                           </button>
 
                           {owner && (
@@ -996,6 +1049,204 @@ export default function SuperAdminClient({
                 {creatingAdmin && <Loader2 className="h-4 w-4 animate-spin" />}
                 {creatingAdmin ? "Creating..." : "Create Super Admin"}
               </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Restaurant & Owner Details Modal */}
+      {editTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+          <div className="animate-scale-in max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-lg font-extrabold">
+                Edit Restaurant &amp; Owner Details
+              </h2>
+              <button
+                type="button"
+                onClick={() => setEditTarget(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setSavingEdit(true);
+                try {
+                  let uploadedLogoUrl: string | undefined = undefined;
+                  if (editTarget.logoFile) {
+                    const supabase = createClient();
+                    const ext =
+                      editTarget.logoFile.name.split(".").pop() || "png";
+                    const path = `logos/${editTarget.restaurantId}-${Date.now()}.${ext}`;
+                    const { error: upErr } = await supabase.storage
+                      .from("food-photos")
+                      .upload(path, editTarget.logoFile, { upsert: true });
+                    if (upErr) {
+                      notify(`Logo upload error: ${upErr.message}`);
+                      return;
+                    }
+                    uploadedLogoUrl = supabase.storage
+                      .from("food-photos")
+                      .getPublicUrl(path).data.publicUrl;
+                  }
+
+                  const res = await updateRestaurantAndOwnerAction({
+                    restaurantId: editTarget.restaurantId,
+                    name: editTarget.name,
+                    address: editTarget.address,
+                    phone: editTarget.phone,
+                    logoUrl: uploadedLogoUrl,
+                    ownerUserId: editTarget.ownerUserId || undefined,
+                    ownerName: editTarget.ownerName,
+                    ownerEmail: editTarget.ownerEmail,
+                    newPassword: editTarget.newPassword || undefined,
+                  });
+
+                  if (!res.ok) {
+                    notify(res.error || "Failed to save changes");
+                    return;
+                  }
+
+                  if (res.restaurant) {
+                    const updatedR = res.restaurant as Restaurant;
+                    setRestaurants((prev) =>
+                      prev.map((x) => (x.id === updatedR.id ? updatedR : x))
+                    );
+                  }
+                  if (res.ownerProfile) {
+                    const updatedP = res.ownerProfile as Profile;
+                    setOwners((prev) =>
+                      prev.map((x) => (x.id === updatedP.id ? updatedP : x))
+                    );
+                  }
+
+                  setEditTarget(null);
+                  notify("Restaurant & owner details updated!");
+                  router.refresh();
+                } finally {
+                  setSavingEdit(false);
+                }
+              }}
+              className="space-y-4"
+            >
+              <div className="space-y-3">
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Restaurant Details
+                </p>
+                <input
+                  required
+                  value={editTarget.name}
+                  onChange={(e) =>
+                    setEditTarget({ ...editTarget, name: e.target.value })
+                  }
+                  placeholder="Restaurant Name *"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base sm:text-sm"
+                />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <input
+                    value={editTarget.phone}
+                    onChange={(e) =>
+                      setEditTarget({ ...editTarget, phone: e.target.value })
+                    }
+                    placeholder="Phone"
+                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base sm:text-sm"
+                  />
+                  <input
+                    value={editTarget.address}
+                    onChange={(e) =>
+                      setEditTarget({ ...editTarget, address: e.target.value })
+                    }
+                    placeholder="Address"
+                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base sm:text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                    <Upload className="h-3.5 w-3.5" /> Update Logo (optional)
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) =>
+                      setEditTarget({
+                        ...editTarget,
+                        logoFile: e.target.files?.[0] || null,
+                      })
+                    }
+                    className="w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-purple-50 file:px-3 file:py-1.5 file:font-semibold file:text-purple-700"
+                  />
+                </div>
+              </div>
+
+              {editTarget.ownerUserId && (
+                <div className="space-y-3 border-t border-slate-100 pt-3">
+                  <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Owner Account Details
+                  </p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <input
+                      required
+                      value={editTarget.ownerName}
+                      onChange={(e) =>
+                        setEditTarget({
+                          ...editTarget,
+                          ownerName: e.target.value,
+                        })
+                      }
+                      placeholder="Owner Name *"
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base sm:text-sm"
+                    />
+                    <input
+                      required
+                      type="email"
+                      value={editTarget.ownerEmail}
+                      onChange={(e) =>
+                        setEditTarget({
+                          ...editTarget,
+                          ownerEmail: e.target.value,
+                        })
+                      }
+                      placeholder="Owner Email *"
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base sm:text-sm"
+                    />
+                  </div>
+                  <input
+                    type="password"
+                    minLength={6}
+                    value={editTarget.newPassword}
+                    onChange={(e) =>
+                      setEditTarget({
+                        ...editTarget,
+                        newPassword: e.target.value,
+                      })
+                    }
+                    placeholder="New Password (optional, min 6 chars)"
+                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base sm:text-sm"
+                  />
+                </div>
+              )}
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-purple-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-purple-700 disabled:opacity-60"
+                >
+                  {savingEdit && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {savingEdit ? "Saving..." : "Save Changes"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditTarget(null)}
+                  className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold"
+                >
+                  Cancel
+                </button>
+              </div>
             </form>
           </div>
         </div>

@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { QRCodeCanvas, QRCodeSVG } from "qrcode.react";
 import {
-  Store,
   ChefHat,
   Plus,
   Trash2,
@@ -27,8 +26,11 @@ import {
   MapPin,
   Phone,
   ImagePlus,
+  Loader2,
+  X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { updateOwnRestaurantAction } from "@/app/actions/profile";
 import UserProfileMenu from "@/components/UserProfileMenu";
 import BranchSwitcher from "@/components/BranchSwitcher";
 import {
@@ -77,6 +79,17 @@ export default function OwnerDashboardClient({
   const [toast, setToast] = useState<string | null>(null);
   const [printMode, setPrintMode] = useState<"all" | string>("all");
   const [uploadingLogo, setUploadingLogo] = useState(false);
+
+  // Edit restaurant details modal
+  const [editRestOpen, setEditRestOpen] = useState(false);
+  const [editRestName, setEditRestName] = useState(initialRestaurant.name);
+  const [editRestAddress, setEditRestAddress] = useState(
+    initialRestaurant.address || ""
+  );
+  const [editRestPhone, setEditRestPhone] = useState(
+    initialRestaurant.phone || ""
+  );
+  const [savingRest, setSavingRest] = useState(false);
 
   // Category form
   const [catName, setCatName] = useState("");
@@ -565,6 +578,18 @@ export default function OwnerDashboardClient({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setEditRestName(restaurant.name);
+                setEditRestAddress(restaurant.address || "");
+                setEditRestPhone(restaurant.phone || "");
+                setEditRestOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
+            >
+              <Edit3 className="h-3.5 w-3.5" /> Edit Details
+            </button>
             {sampleTable && (
               <Link
                 href={`/r/${restaurant.slug}/t/${sampleTable.token}`}
@@ -1276,6 +1301,102 @@ export default function OwnerDashboardClient({
           })}
         </div>
       </section>
+
+      {/* Edit Restaurant Details Modal */}
+      {editRestOpen && (
+        <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+          <div className="animate-scale-in w-full max-w-md rounded-2xl bg-white p-6 text-slate-900 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-lg font-extrabold">Edit Restaurant Details</h2>
+              <button
+                type="button"
+                onClick={() => setEditRestOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setSavingRest(true);
+                try {
+                  const res = await updateOwnRestaurantAction({
+                    restaurantId: restaurant.id,
+                    name: editRestName,
+                    address: editRestAddress,
+                    phone: editRestPhone,
+                  });
+                  if (!res.ok) {
+                    notify(res.error || "Failed to update restaurant details");
+                    return;
+                  }
+                  if (res.restaurant) {
+                    setRestaurant(res.restaurant as Restaurant);
+                  }
+                  setEditRestOpen(false);
+                  notify("Restaurant details updated!");
+                  router.refresh();
+                } finally {
+                  setSavingRest(false);
+                }
+              }}
+              className="space-y-3"
+            >
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-600">
+                  Restaurant Name
+                </label>
+                <input
+                  required
+                  value={editRestName}
+                  onChange={(e) => setEditRestName(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base sm:text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-600">
+                  Address
+                </label>
+                <input
+                  value={editRestAddress}
+                  onChange={(e) => setEditRestAddress(e.target.value)}
+                  placeholder="Street, Area, City"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base sm:text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-600">
+                  Phone Number
+                </label>
+                <input
+                  value={editRestPhone}
+                  onChange={(e) => setEditRestPhone(e.target.value)}
+                  placeholder="+92 300 1234567"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base sm:text-sm"
+                />
+              </div>
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="submit"
+                  disabled={savingRest}
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-orange-500 px-4 py-2.5 text-sm font-bold text-white hover:bg-orange-600 disabled:opacity-60"
+                >
+                  {savingRest && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {savingRest ? "Saving..." : "Save Details"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditRestOpen(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

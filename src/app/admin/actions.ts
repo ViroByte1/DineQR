@@ -246,6 +246,121 @@ export async function createSuperAdminAction(input: {
   return { ok: true };
 }
 
+export async function updateRestaurantAndOwnerAction(input: {
+  restaurantId: string;
+  name: string;
+  address: string;
+  phone: string;
+  logoUrl?: string | null;
+  ownerUserId?: string;
+  ownerName?: string;
+  ownerEmail?: string;
+  newPassword?: string;
+}) {
+  await assertSuperAdmin();
+  const admin = createAdminClient();
+
+  const cleanRestName = input.name.trim();
+  if (!cleanRestName) {
+    return { ok: false, error: "Restaurant name is required." };
+  }
+
+  const restUpdate: {
+    name: string;
+    address: string | null;
+    phone: string | null;
+    logo_url?: string | null;
+  } = {
+    name: cleanRestName,
+    address: input.address.trim() || null,
+    phone: input.phone.trim() || null,
+  };
+  if (input.logoUrl !== undefined) {
+    restUpdate.logo_url = input.logoUrl;
+  }
+
+  const { data: updatedRestaurant, error: restErr } = await admin
+    .from("restaurants")
+    .update(restUpdate)
+    .eq("id", input.restaurantId)
+    .select()
+    .single();
+
+  if (restErr || !updatedRestaurant) {
+    return {
+      ok: false,
+      error: restErr?.message || "Failed to update restaurant.",
+    };
+  }
+
+  let updatedOwner = null;
+
+  if (input.ownerUserId) {
+    const cleanOwnerName = (input.ownerName || "").trim();
+    const cleanOwnerEmail = (input.ownerEmail || "").trim().toLowerCase();
+    const cleanPass = (input.newPassword || "").trim();
+
+    if (!cleanOwnerName || !cleanOwnerEmail) {
+      return {
+        ok: false,
+        error: "Owner name and email are required.",
+      };
+    }
+
+    if (cleanPass && cleanPass.length < 6) {
+      return {
+        ok: false,
+        error: "New password must be at least 6 characters.",
+      };
+    }
+
+    const authUpdate: {
+      email: string;
+      email_confirm: boolean;
+      password?: string;
+      user_metadata: { full_name: string };
+    } = {
+      email: cleanOwnerEmail,
+      email_confirm: true,
+      user_metadata: { full_name: cleanOwnerName },
+    };
+
+    if (cleanPass) {
+      authUpdate.password = cleanPass;
+    }
+
+    const { error: authErr } = await admin.auth.admin.updateUserById(
+      input.ownerUserId,
+      authUpdate
+    );
+
+    if (authErr) {
+      return { ok: false, error: authErr.message };
+    }
+
+    const { data: prof, error: profErr } = await admin
+      .from("profiles")
+      .update({
+        full_name: cleanOwnerName,
+        email: cleanOwnerEmail,
+      })
+      .eq("id", input.ownerUserId)
+      .select()
+      .single();
+
+    if (profErr) {
+      return { ok: false, error: profErr.message };
+    }
+    updatedOwner = prof;
+  }
+
+  revalidatePath("/admin");
+  revalidatePath("/owner");
+  revalidatePath("/kitchen");
+
+  return { ok: true, restaurant: updatedRestaurant, ownerProfile: updatedOwner };
+}
+
 export async function resetOwnerPasswordAction(
   ownerUserId: string,
   newPassword: string
