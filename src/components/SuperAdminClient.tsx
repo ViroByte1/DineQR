@@ -1,0 +1,851 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  ShieldCheck,
+  Plus,
+  Trash2,
+  Bell,
+  KeyRound,
+  Power,
+  Store,
+  CheckCheck,
+  Upload,
+  Loader2,
+  X,
+  UserPlus,
+  Wallet,
+  TrendingUp,
+} from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import UserProfileMenu from "@/components/UserProfileMenu";
+import {
+  createRestaurantWithOwnerAction,
+  createSuperAdminAction,
+  resetOwnerPasswordAction,
+  type InitialMenuInput,
+} from "@/app/admin/actions";
+import {
+  formatKarachiDateTime,
+  formatPKR,
+  getKarachiDayStartIso,
+} from "@/lib/utils";
+import type { MenuChange, Order, Profile, Restaurant } from "@/types/database";
+
+interface AdminProps {
+  profile: Profile;
+  initialRestaurants: Restaurant[];
+  initialOwners: Profile[];
+  initialOrders: Pick<Order, "id" | "restaurant_id" | "status" | "total" | "created_at">[];
+  initialChanges: MenuChange[];
+}
+
+export default function SuperAdminClient({
+  profile,
+  initialRestaurants,
+  initialOwners,
+  initialOrders,
+  initialChanges,
+}: AdminProps) {
+  const router = useRouter();
+  const [restaurants, setRestaurants] = useState<Restaurant[]>(initialRestaurants);
+  const [owners, setOwners] = useState<Profile[]>(initialOwners);
+  const [orders] = useState(initialOrders);
+  const [changes, setChanges] = useState<MenuChange[]>(initialChanges);
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Create restaurant + owner modal
+  const [showCreate, setShowCreate] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [rName, setRName] = useState("");
+  const [rAddress, setRAddress] = useState("");
+  const [rPhone, setRPhone] = useState("");
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [ownerName, setOwnerName] = useState("");
+  const [ownerEmail, setOwnerEmail] = useState("");
+  const [tempPassword, setTempPassword] = useState("");
+  const [menuRows, setMenuRows] = useState<InitialMenuInput[]>([
+    { category: "Main Course", name: "Chicken Karahi (Half)", price: 1450 },
+    { category: "Drinks", name: "Mint Margarita", price: 250 },
+  ]);
+
+  // Create Super Admin modal
+  const [showAddAdmin, setShowAddAdmin] = useState(false);
+  const [adminName, setAdminName] = useState("");
+  const [adminEmail, setAdminEmail] = useState("");
+  const [adminPass, setAdminPass] = useState("");
+  const [creatingAdmin, setCreatingAdmin] = useState(false);
+
+  // Reset password modal
+  const [resetTarget, setResetTarget] = useState<{
+    userId: string;
+    email: string;
+    restaurantName: string;
+  } | null>(null);
+  const [newPass, setNewPass] = useState("");
+  const [resetting, setResetting] = useState(false);
+
+  useEffect(() => {
+    const supabase = createClient();
+    const channel = supabase
+      .channel("admin-menu-alerts")
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "menu_changes" },
+        async () => {
+          const { data } = await supabase
+            .from("menu_changes")
+            .select("*, restaurant:restaurants(name)")
+            .order("created_at", { ascending: false })
+            .limit(40);
+          if (data) setChanges(data as MenuChange[]);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, []);
+
+  function notify(msg: string) {
+    setToast(msg);
+    setTimeout(() => setToast(null), 3500);
+  }
+
+  const salesStats = useMemo(() => {
+    const dayStart = new Date(getKarachiDayStartIso()).getTime();
+    const validOrders = orders.filter(
+      (o) => o.status !== "cancelled" && o.status !== "rejected"
+    );
+
+    const byRest = new Map<string, { today: number; total: number }>();
+    let combinedToday = 0;
+    let combinedTotal = 0;
+
+    for (const o of validOrders) {
+      const amount = Number(o.total);
+      const isToday = new Date(o.created_at).getTime() >= dayStart;
+      const cur = byRest.get(o.restaurant_id) || { today: 0, total: 0 };
+      cur.total += amount;
+      combinedTotal += amount;
+      if (isToday) {
+        cur.today += amount;
+        combinedToday += amount;
+      }
+      byRest.set(o.restaurant_id, cur);
+    }
+
+    return { byRest, combinedToday, combinedTotal };
+  }, [orders]);
+
+  const unreadCount = changes.filter((c) => !c.is_read).length;
+
+  async function toggleRestaurantActive(r: Restaurant) {
+    const supabase = createClient();
+    const nextActive = !r.is_active;
+    const { error } = await supabase
+      .from("restaurants")
+      .update({ is_active: nextActive })
+      .eq("id", r.id);
+
+    if (error) {
+      notify(error.message);
+      return;
+    }
+    setRestaurants((prev) =>
+      prev.map((item) =>
+        item.id === r.id ? { ...item, is_active: nextActive } : item
+      )
+    );
+    notify(`${r.name} is now ${nextActive ? "Active" : "Deactivated (Closed)"}.`);
+  }
+
+  async function markChangeRead(id: string) {
+    const supabase = createClient();
+    await supabase.from("menu_changes").update({ is_read: true }).eq("id", id);
+    setChanges((prev) =>
+      prev.map((c) => (c.id === id ? { ...c, is_read: true } : c))
+    );
+  }
+
+  async function markAllRead() {
+    const supabase = createClient();
+    const unreadIds = changes.filter((c) => !c.is_read).map((c) => c.id);
+    if (!unreadIds.length) return;
+    await supabase
+      .from("menu_changes")
+      .update({ is_read: true })
+      .in("id", unreadIds);
+    setChanges((prev) => prev.map((c) => ({ ...c, is_read: true })));
+  }
+
+  async function handleCreateRestaurant(e: React.FormEvent) {
+    e.preventDefault();
+    setCreating(true);
+    try {
+      let logoUrl: string | null = null;
+      if (logoFile) {
+        const supabase = createClient();
+        const ext = logoFile.name.split(".").pop() || "png";
+        const path = `logos/${Date.now()}.${ext}`;
+        const { error: upErr } = await supabase.storage
+          .from("food-photos")
+          .upload(path, logoFile, { upsert: true });
+        if (upErr) {
+          notify(`Logo upload error: ${upErr.message}`);
+          setCreating(false);
+          return;
+        }
+        logoUrl = supabase.storage.from("food-photos").getPublicUrl(path).data
+          .publicUrl;
+      }
+
+      const res = await createRestaurantWithOwnerAction({
+        name: rName,
+        address: rAddress,
+        phone: rPhone,
+        logoUrl,
+        ownerName,
+        ownerEmail,
+        tempPassword,
+        initialMenu: menuRows,
+      });
+
+      if (!res.ok) {
+        notify(res.error || "Failed to create restaurant");
+        setCreating(false);
+        return;
+      }
+
+      setShowCreate(false);
+      setRName("");
+      setRAddress("");
+      setRPhone("");
+      setLogoFile(null);
+      setOwnerName("");
+      setOwnerEmail("");
+      setTempPassword("");
+      notify("Restaurant & isolated Owner account created!");
+      if (res.restaurant) {
+        setRestaurants((prev) => [res.restaurant as Restaurant, ...prev]);
+      }
+      if (res.ownerProfile) {
+        setOwners((prev) => [...prev, res.ownerProfile as Profile]);
+      }
+      router.refresh();
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function handleCreateSuperAdmin(e: React.FormEvent) {
+    e.preventDefault();
+    setCreatingAdmin(true);
+    try {
+      const res = await createSuperAdminAction({
+        fullName: adminName,
+        email: adminEmail,
+        password: adminPass,
+      });
+      if (!res.ok) {
+        notify(res.error || "Failed to create Super Admin");
+        return;
+      }
+      setShowAddAdmin(false);
+      setAdminName("");
+      setAdminEmail("");
+      setAdminPass("");
+      notify("New Super Admin account created!");
+    } finally {
+      setCreatingAdmin(false);
+    }
+  }
+
+  async function handleResetPassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (!resetTarget) return;
+    setResetting(true);
+    try {
+      const res = await resetOwnerPasswordAction(resetTarget.userId, newPass);
+      if (!res.ok) {
+        notify(res.error || "Password reset failed");
+        return;
+      }
+      notify(`Password updated for ${resetTarget.email}`);
+      setResetTarget(null);
+      setNewPass("");
+    } finally {
+      setResetting(false);
+    }
+  }
+
+  async function handleLogout() {
+    const supabase = createClient();
+    await supabase.auth.signOut();
+    router.push("/login");
+    router.refresh();
+  }
+
+  return (
+    <div className="min-h-screen bg-gradient-to-b from-slate-50 to-slate-100/70 text-slate-900">
+      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-purple-600 to-indigo-600 text-white shadow-md shadow-purple-500/25">
+              <ShieldCheck className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-base font-extrabold tracking-tight sm:text-lg">
+                Super Admin
+              </h1>
+              <p className="text-xs text-slate-500">
+                Multi-Restaurant Control &amp; Menu Alerts
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => setShowAddAdmin(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
+            >
+              <UserPlus className="h-4 w-4 text-purple-600" />
+              <span className="hidden sm:inline">Add Super Admin</span>
+              <span className="sm:hidden">Admin</span>
+            </button>
+            <button
+              onClick={() => setShowCreate(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm shadow-purple-500/25 transition hover:-translate-y-0.5"
+            >
+              <Plus className="h-4 w-4" /> Create Restaurant
+            </button>
+            <UserProfileMenu profile={profile} onSignOut={handleLogout} />
+          </div>
+        </div>
+      </header>
+
+      {toast && (
+        <div className="animate-slide-up fixed bottom-5 right-5 z-50 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-xl">
+          {toast}
+        </div>
+      )}
+
+      <main className="mx-auto max-w-6xl space-y-6 px-4 py-6">
+        {/* Combined KPI Cards */}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="animate-fade-up rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-slate-500">Restaurants</p>
+              <Store className="h-4 w-4 text-purple-500" />
+            </div>
+            <p className="mt-2 text-2xl font-extrabold">{restaurants.length}</p>
+          </div>
+          <div className="animate-fade-up rounded-2xl border border-orange-200 bg-gradient-to-br from-orange-50 to-white p-4 shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold text-orange-700">
+                Combined Today (PKT)
+              </p>
+              <TrendingUp className="h-4 w-4 text-orange-500" />
+            </div>
+            <p className="mt-2 text-2xl font-extrabold text-orange-600">
+              {formatPKR(salesStats.combinedToday)}
+            </p>
+          </div>
+          <div className="animate-fade-up rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-white p-4 shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold text-emerald-700">
+                Combined Total
+              </p>
+              <Wallet className="h-4 w-4 text-emerald-600" />
+            </div>
+            <p className="mt-2 text-2xl font-extrabold text-emerald-600">
+              {formatPKR(salesStats.combinedTotal)}
+            </p>
+          </div>
+          <div className="animate-fade-up rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-slate-500">Unread Alerts</p>
+              <Bell className="h-4 w-4 text-purple-500" />
+            </div>
+            <p className="mt-2 text-2xl font-extrabold text-purple-600">
+              {unreadCount}
+            </p>
+          </div>
+        </div>
+
+        {/* Restaurants Table */}
+        <section className="animate-fade-up rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-base font-bold">
+              <Store className="h-4 w-4 text-purple-600" /> All Restaurants
+            </h2>
+            <span className="text-xs text-slate-500">
+              Each restaurant owner gets an isolated login for their own restaurant only.
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                  <th className="py-2.5 pr-3">Restaurant</th>
+                  <th className="py-2.5 pr-3">Restaurant Admin (Owner)</th>
+                  <th className="py-2.5 pr-3">Today Sales</th>
+                  <th className="py-2.5 pr-3">Total Sales</th>
+                  <th className="py-2.5 pr-3">Status</th>
+                  <th className="py-2.5">Controls</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {restaurants.map((r) => {
+                  const owner = owners.find((o) => o.restaurant_id === r.id);
+                  const stat = salesStats.byRest.get(r.id) || {
+                    today: 0,
+                    total: 0,
+                  };
+                  return (
+                    <tr key={r.id} className="transition hover:bg-slate-50/70">
+                      <td className="py-3 pr-3">
+                        <div className="flex items-center gap-2.5">
+                          {r.logo_url ? (
+                            <img
+                              src={r.logo_url}
+                              alt={r.name}
+                              className="h-10 w-10 rounded-xl border border-slate-200 object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-purple-50 text-purple-600">
+                              <Store className="h-4 w-4" />
+                            </div>
+                          )}
+                          <div>
+                            <div className="font-bold">{r.name}</div>
+                            <div className="text-xs text-slate-400">
+                              /{r.slug} • {r.phone || "No phone"}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 pr-3 text-xs">
+                        {owner ? (
+                          <div>
+                            <div className="font-semibold text-slate-800">
+                              {owner.full_name || "Owner"}
+                            </div>
+                            <div className="text-slate-500">{owner.email}</div>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">Unassigned</span>
+                        )}
+                      </td>
+                      <td className="py-3 pr-3 font-semibold">
+                        {formatPKR(stat.today)}
+                      </td>
+                      <td className="py-3 pr-3 font-bold text-slate-800">
+                        {formatPKR(stat.total)}
+                      </td>
+                      <td className="py-3 pr-3">
+                        <span
+                          className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${
+                            r.is_active
+                              ? "bg-emerald-100 text-emerald-700"
+                              : "bg-red-100 text-red-700"
+                          }`}
+                        >
+                          {r.is_active ? "Active" : "Closed"}
+                        </span>
+                      </td>
+                      <td className="py-3">
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            onClick={() => toggleRestaurantActive(r)}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                              r.is_active
+                                ? "border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
+                                : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                            }`}
+                          >
+                            <Power className="h-3.5 w-3.5" />
+                            {r.is_active ? "Deactivate" : "Activate"}
+                          </button>
+
+                          {owner && (
+                            <button
+                              onClick={() =>
+                                setResetTarget({
+                                  userId: owner.id,
+                                  email: owner.email || "",
+                                  restaurantName: r.name,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                            >
+                              <KeyRound className="h-3.5 w-3.5" /> Reset Password
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {/* Menu Change Alerts */}
+        <section className="animate-fade-up rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-base font-bold">
+              <Bell className="h-4 w-4 text-purple-600" /> Owner Menu Change Alerts
+              {unreadCount > 0 && (
+                <span className="rounded-full bg-purple-600 px-2 py-0.5 text-xs text-white">
+                  {unreadCount} new
+                </span>
+              )}
+            </h2>
+            {unreadCount > 0 && (
+              <button
+                onClick={markAllRead}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold hover:bg-slate-50"
+              >
+                <CheckCheck className="h-3.5 w-3.5" /> Mark All Read
+              </button>
+            )}
+          </div>
+
+          {changes.length === 0 ? (
+            <p className="py-6 text-center text-sm text-slate-500">
+              No menu changes recorded yet. When an owner adds, edits, or deletes a dish, an alert appears here automatically.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {changes.map((c) => (
+                <div
+                  key={c.id}
+                  className={`flex flex-wrap items-start justify-between gap-3 rounded-xl border p-3.5 transition ${
+                    c.is_read
+                      ? "border-slate-200 bg-white"
+                      : "border-purple-300 bg-purple-50/60"
+                  }`}
+                >
+                  <div className="space-y-1 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-slate-900">
+                        {c.restaurant?.name || "Restaurant"}
+                      </span>
+                      <span className="text-slate-400">•</span>
+                      <span className="text-slate-500">
+                        {formatKarachiDateTime(c.created_at)}
+                      </span>
+                      {!c.is_read && (
+                        <span className="rounded-full bg-purple-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                          UNREAD
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid gap-1 text-slate-700 sm:grid-cols-2 sm:gap-4">
+                      <div>
+                        <span className="font-semibold text-red-600">Old: </span>
+                        <code className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px]">
+                          {c.old_value ? JSON.stringify(c.old_value) : "New item"}
+                        </code>
+                      </div>
+                      <div>
+                        <span className="font-semibold text-emerald-700">New: </span>
+                        <code className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px]">
+                          {c.new_value ? JSON.stringify(c.new_value) : "Deleted"}
+                        </code>
+                      </div>
+                    </div>
+                  </div>
+                  {!c.is_read && (
+                    <button
+                      onClick={() => markChangeRead(c.id)}
+                      className="rounded-lg border border-purple-200 bg-white px-2.5 py-1 text-xs font-semibold text-purple-700 hover:bg-purple-50"
+                    >
+                      Mark Read
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </main>
+
+      {/* Create Restaurant + Isolated Owner Modal */}
+      {showCreate && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+          <div className="animate-scale-in max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-extrabold">
+                  Create Restaurant &amp; Restaurant Admin (Owner)
+                </h2>
+                <p className="text-xs text-slate-500">
+                  The owner account created here will only see and manage this restaurant.
+                </p>
+              </div>
+              <button
+                onClick={() => setShowCreate(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateRestaurant} className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <input
+                  required
+                  value={rName}
+                  onChange={(e) => setRName(e.target.value)}
+                  placeholder="Restaurant Name *"
+                  className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+                <input
+                  value={rPhone}
+                  onChange={(e) => setRPhone(e.target.value)}
+                  placeholder="Phone (e.g. +92 300 ...)"
+                  className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+                <input
+                  value={rAddress}
+                  onChange={(e) => setRAddress(e.target.value)}
+                  placeholder="Address"
+                  className="rounded-xl border border-slate-300 px-3 py-2 text-sm sm:col-span-2"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                  <Upload className="h-3.5 w-3.5" /> Restaurant Logo (optional)
+                </label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => setLogoFile(e.target.files?.[0] || null)}
+                  className="w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-purple-50 file:px-3 file:py-1.5 file:font-semibold file:text-purple-700"
+                />
+              </div>
+
+              <div className="border-t border-slate-100 pt-3">
+                <p className="mb-2 text-xs font-bold uppercase text-slate-500">
+                  Restaurant Owner Login Credentials
+                </p>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <input
+                    required
+                    value={ownerName}
+                    onChange={(e) => setOwnerName(e.target.value)}
+                    placeholder="Owner Name *"
+                    className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                  <input
+                    required
+                    type="email"
+                    value={ownerEmail}
+                    onChange={(e) => setOwnerEmail(e.target.value)}
+                    placeholder="Owner Email *"
+                    className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                  <input
+                    required
+                    minLength={6}
+                    value={tempPassword}
+                    onChange={(e) => setTempPassword(e.target.value)}
+                    placeholder="Temp Password (6+ chars) *"
+                    className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="border-t border-slate-100 pt-3">
+                <div className="mb-2 flex items-center justify-between">
+                  <p className="text-xs font-bold uppercase text-slate-500">
+                    Initial Menu Items
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMenuRows((prev) => [
+                        ...prev,
+                        { category: "Main Course", name: "", price: 0 },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-200"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Add Row
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  {menuRows.map((row, idx) => (
+                    <div key={idx} className="grid grid-cols-12 gap-2">
+                      <input
+                        value={row.category}
+                        onChange={(e) =>
+                          setMenuRows((prev) =>
+                            prev.map((r, i) =>
+                              i === idx ? { ...r, category: e.target.value } : r
+                            )
+                          )
+                        }
+                        placeholder="Category"
+                        className="col-span-4 rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs"
+                      />
+                      <input
+                        value={row.name}
+                        onChange={(e) =>
+                          setMenuRows((prev) =>
+                            prev.map((r, i) =>
+                              i === idx ? { ...r, name: e.target.value } : r
+                            )
+                          )
+                        }
+                        placeholder="Dish Name"
+                        className="col-span-5 rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        value={row.price}
+                        onChange={(e) =>
+                          setMenuRows((prev) =>
+                            prev.map((r, i) =>
+                              i === idx
+                                ? { ...r, price: Number(e.target.value) }
+                                : r
+                            )
+                          )
+                        }
+                        placeholder="Price"
+                        className="col-span-2 rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setMenuRows((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="col-span-1 flex items-center justify-center rounded-xl text-slate-400 hover:text-red-600"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={creating}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-purple-600 px-4 py-3 text-sm font-bold text-white hover:bg-purple-700 disabled:opacity-60"
+              >
+                {creating && <Loader2 className="h-4 w-4 animate-spin" />}
+                {creating ? "Creating..." : "Create Restaurant & Seed Menu"}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Add Super Admin Modal */}
+      {showAddAdmin && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+          <div className="animate-scale-in w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-lg font-bold">Add Super Admin</h2>
+              <button
+                onClick={() => setShowAddAdmin(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="mb-4 text-xs text-slate-500">
+              Super Admins can view and manage all restaurants. To create an admin for one specific restaurant only, use &quot;Create Restaurant&quot;.
+            </p>
+            <form onSubmit={handleCreateSuperAdmin} className="space-y-3">
+              <input
+                required
+                value={adminName}
+                onChange={(e) => setAdminName(e.target.value)}
+                placeholder="Full Name"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+              />
+              <input
+                required
+                type="email"
+                value={adminEmail}
+                onChange={(e) => setAdminEmail(e.target.value)}
+                placeholder="Email"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+              />
+              <input
+                required
+                minLength={6}
+                type="password"
+                value={adminPass}
+                onChange={(e) => setAdminPass(e.target.value)}
+                placeholder="Password (min 6 characters)"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+              />
+              <button
+                type="submit"
+                disabled={creatingAdmin}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-purple-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-purple-700 disabled:opacity-60"
+              >
+                {creatingAdmin && <Loader2 className="h-4 w-4 animate-spin" />}
+                {creatingAdmin ? "Creating..." : "Create Super Admin"}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Reset Owner Password Modal */}
+      {resetTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+          <div className="animate-scale-in w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <h2 className="text-lg font-bold">Reset Owner Password</h2>
+            <p className="mt-1 text-xs text-slate-500">
+              {resetTarget.restaurantName} ({resetTarget.email})
+            </p>
+            <form onSubmit={handleResetPassword} className="mt-4 space-y-3">
+              <input
+                type="text"
+                required
+                minLength={6}
+                value={newPass}
+                onChange={(e) => setNewPass(e.target.value)}
+                placeholder="New password (min 6 characters)"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+              />
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  disabled={resetting}
+                  className="flex-1 rounded-xl bg-purple-600 px-4 py-2 text-sm font-bold text-white hover:bg-purple-700 disabled:opacity-60"
+                >
+                  {resetting ? "Updating..." : "Update Password"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResetTarget(null);
+                    setNewPass("");
+                  }}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
