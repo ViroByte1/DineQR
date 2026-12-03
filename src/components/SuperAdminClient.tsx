@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import UserProfileMenu from "@/components/UserProfileMenu";
+import PasswordInput from "@/components/PasswordInput";
 import {
   createRestaurantWithOwnerAction,
   createSuperAdminAction,
@@ -475,6 +476,11 @@ export default function SuperAdminClient({
                       )}
                       <div className="min-w-0">
                         <p className="truncate font-bold">{r.name}</p>
+                        {(r.address || r.phone) && (
+                          <p className="truncate text-[11px] text-slate-400">
+                            {[r.address, r.phone].filter(Boolean).join(" • ")}
+                          </p>
+                        )}
                         <p className="truncate text-xs text-slate-500">
                           {owner ? `${owner.full_name || "Owner"} • ${owner.email}` : "Unassigned"}
                         </p>
@@ -600,7 +606,7 @@ export default function SuperAdminClient({
                           <div>
                             <div className="font-bold">{r.name}</div>
                             <div className="text-xs text-slate-400">
-                              /{r.slug} • {r.phone || "No phone"}
+                              {[r.address, r.phone].filter(Boolean).join(" • ") || "No address or phone"}
                             </div>
                           </div>
                         </div>
@@ -894,7 +900,7 @@ export default function SuperAdminClient({
                       placeholder="Owner Email *"
                       className="rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:py-2 sm:text-sm"
                     />
-                    <input
+                    <PasswordInput
                       required={ownerMode === "new"}
                       minLength={6}
                       value={tempPassword}
@@ -1032,14 +1038,13 @@ export default function SuperAdminClient({
                 placeholder="Email"
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base sm:text-sm"
               />
-              <input
+              <PasswordInput
                 required
                 minLength={6}
-                type="password"
                 value={adminPass}
                 onChange={(e) => setAdminPass(e.target.value)}
                 placeholder="Password (min 6 characters)"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base sm:text-sm"
+                className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-base sm:text-sm"
               />
               <button
                 type="submit"
@@ -1214,8 +1219,7 @@ export default function SuperAdminClient({
                       className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base sm:text-sm"
                     />
                   </div>
-                  <input
-                    type="password"
+                  <PasswordInput
                     minLength={6}
                     value={editTarget.newPassword}
                     onChange={(e) =>
@@ -1225,7 +1229,7 @@ export default function SuperAdminClient({
                       })
                     }
                     placeholder="New Password (optional, min 6 chars)"
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base sm:text-sm"
+                    className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-base sm:text-sm"
                   />
                 </div>
               )}
@@ -1261,14 +1265,13 @@ export default function SuperAdminClient({
               {resetTarget.restaurantName} ({resetTarget.email})
             </p>
             <form onSubmit={handleResetPassword} className="mt-4 space-y-3">
-              <input
-                type="text"
+              <PasswordInput
                 required
                 minLength={6}
                 value={newPass}
                 onChange={(e) => setNewPass(e.target.value)}
                 placeholder="New password (min 6 characters)"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base sm:text-sm"
+                className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-base sm:text-sm"
               />
               <div className="flex gap-2">
                 <button

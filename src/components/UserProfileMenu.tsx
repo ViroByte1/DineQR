@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { updateMyProfileAction } from "@/app/actions/profile";
+import PasswordInput from "@/components/PasswordInput";
 import type { Profile, Restaurant } from "@/types/database";
 
 export default function UserProfileMenu({
@@ -267,13 +268,12 @@ export default function UserProfileMenu({
                 <label className="mb-1 block text-xs font-bold text-slate-600">
                   New Password (optional)
                 </label>
-                <input
-                  type="password"
+                <PasswordInput
                   minLength={6}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="Leave blank to keep current password"
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base sm:text-sm"
+                  className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-base sm:text-sm"
                 />
               </div>
 
