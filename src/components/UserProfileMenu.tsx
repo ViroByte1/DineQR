@@ -11,10 +11,10 @@ import {
   Shield,
   Store,
   User,
-  X,
 } from "lucide-react";
 import { updateMyProfileAction } from "@/app/actions/profile";
 import PasswordInput from "@/components/PasswordInput";
+import Modal from "@/components/ui/Modal";
 import type { Profile, Restaurant } from "@/types/database";
 
 export default function UserProfileMenu({
@@ -99,7 +99,13 @@ export default function UserProfileMenu({
     .toUpperCase();
 
   const roleLabel =
-    profile.role === "super_admin" ? "Super Admin" : "Owner";
+    profile.role === "super_admin"
+      ? "Super Admin"
+      : profile.role === "branch_manager"
+      ? "Branch Manager"
+      : profile.role === "kitchen_staff"
+      ? "Kitchen Staff"
+      : "Owner";
 
   const avatarGradient =
     profile.role === "super_admin"
@@ -168,8 +174,7 @@ export default function UserProfileMenu({
                     : "bg-orange-100 text-orange-700"
                 }`}
               >
-                <Shield className="h-2.5 w-2.5" />{" "}
-                {profile.role === "super_admin" ? "Super Admin" : "Restaurant Owner"}
+                <Shield className="h-2.5 w-2.5" /> {roleLabel}
               </span>
             </div>
           </div>
@@ -218,86 +223,86 @@ export default function UserProfileMenu({
         </div>
       )}
 
-      {editOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-          <div className="animate-scale-in w-full max-w-md rounded-2xl bg-white p-6 text-slate-900 shadow-2xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-extrabold">Edit My Profile</h2>
-              <button
-                type="button"
-                onClick={() => setEditOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {errorMsg && (
-              <div className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
-                {errorMsg}
-              </div>
-            )}
-
-            <form onSubmit={handleSaveProfile} className="space-y-3">
-              <div>
-                <label className="mb-1 block text-xs font-bold text-slate-600">
-                  Full Name
-                </label>
-                <input
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base sm:text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-bold text-slate-600">
-                  Email Address
-                </label>
-                <input
-                  required
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base sm:text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-bold text-slate-600">
-                  New Password (optional)
-                </label>
-                <PasswordInput
-                  minLength={6}
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Leave blank to keep current password"
-                  className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-base sm:text-sm"
-                />
-              </div>
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-orange-500 px-4 py-2.5 text-sm font-bold text-white hover:bg-orange-600 disabled:opacity-60"
-                >
-                  {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-                  {saving ? "Saving..." : "Save Changes"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEditOpen(false)}
-                  className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
+      <Modal
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        title="Edit My Profile"
+        subtitle="Update your display name, sign-in email, or password"
+        icon={<User className="h-5 w-5" />}
+        accent={profile.role === "super_admin" ? "purple" : "orange"}
+      >
+        {errorMsg && (
+          <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-red-700">
+            {errorMsg}
           </div>
-        </div>
-      )}
+        )}
+
+        <form onSubmit={handleSaveProfile} className="space-y-4">
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+              Full Name
+            </label>
+            <input
+              required
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              className={`ui-input ${
+                profile.role === "super_admin" ? "ui-input-purple" : ""
+              }`}
+            />
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+              Email Address
+            </label>
+            <input
+              required
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className={`ui-input ${
+                profile.role === "super_admin" ? "ui-input-purple" : ""
+              }`}
+            />
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+              New Password (optional)
+            </label>
+            <PasswordInput
+              minLength={6}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Leave blank to keep current password"
+              className={profile.role === "super_admin" ? "ui-input-purple" : ""}
+            />
+          </div>
+
+          <div className="flex gap-2.5 border-t border-slate-100 pt-4">
+            <button
+              type="submit"
+              disabled={saving}
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-bold text-white shadow-sm transition disabled:opacity-60 ${
+                profile.role === "super_admin"
+                  ? "bg-purple-600 hover:bg-purple-700"
+                  : "bg-orange-500 hover:bg-orange-600"
+              }`}
+            >
+              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+              {saving ? "Saving..." : "Save Changes"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditOpen(false)}
+              className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

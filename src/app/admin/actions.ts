@@ -1,17 +1,19 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { createClient as createSupabaseJsClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { slugify } from "@/lib/utils";
+import type { RecoveryStatus } from "@/types/database";
 
-async function assertSuperAdmin() {
+async function assertSuperAdmin(): Promise<{ id: string; email: string }> {
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user) {
+  if (!user || !user.email) {
     throw new Error("Unauthorized: Please sign in.");
   }
 
@@ -25,178 +27,310 @@ async function assertSuperAdmin() {
     throw new Error("Forbidden: Super Admin access required.");
   }
 
-  return user.id;
+  return { id: user.id, email: user.email };
 }
 
-export interface InitialMenuInput {
-  category: string;
-  name: string;
-  price: number;
-}
-
-export async function createRestaurantWithOwnerAction(input: {
-  name: string;
-  address: string;
-  phone: string;
-  logoUrl: string | null;
-  existingOwnerId?: string;
+export async function createOwnerOrganizationAction(input: {
+  businessName: string;
   ownerName: string;
   ownerEmail: string;
   tempPassword: string;
-  initialMenu: InitialMenuInput[];
+  monthlyFee: number;
+  paymentStatus: RecoveryStatus;
+  nextDueDate: string;
+  paymentNote: string;
+  createFirstBranch: boolean;
+  branchName: string;
+  branchPhone: string;
+  branchAddress: string;
 }) {
   await assertSuperAdmin();
   const admin = createAdminClient();
 
-  const cleanName = input.name.trim();
-  if (!cleanName) {
-    return { ok: false, error: "Restaurant name is required." };
+  const cleanBusiness = input.businessName.trim();
+  const cleanEmail = input.ownerEmail.trim().toLowerCase();
+  const cleanOwnerName = input.ownerName.trim() || "Owner";
+
+  if (!cleanBusiness || !cleanEmail || input.tempPassword.length < 6) {
+    return {
+      ok: false,
+      error: "Business name, owner email, and password (min 6 chars) are required.",
+    };
   }
 
-  let ownerId = input.existingOwnerId?.trim() || "";
-  let createdNewAuthUser = false;
-  let ownerProfile = null;
+  // 1. Create Auth user for Owner
+  const { data: createdUser, error: authErr } =
+    await admin.auth.admin.createUser({
+      email: cleanEmail,
+      password: input.tempPassword,
+      email_confirm: true,
+      user_metadata: { full_name: cleanOwnerName },
+    });
 
-  if (!ownerId) {
-    const cleanEmail = input.ownerEmail.trim().toLowerCase();
-    if (!cleanEmail || input.tempPassword.length < 6) {
-      return {
-        ok: false,
-        error: "Owner email and password (min 6 chars) are required.",
-      };
-    }
-
-    const { data: createdUser, error: authErr } =
-      await admin.auth.admin.createUser({
-        email: cleanEmail,
-        password: input.tempPassword,
-        email_confirm: true,
-        user_metadata: { full_name: input.ownerName.trim() },
-      });
-
-    if (authErr || !createdUser.user) {
-      return {
-        ok: false,
-        error: authErr?.message || "Failed to create owner auth account.",
-      };
-    }
-
-    ownerId = createdUser.user.id;
-    createdNewAuthUser = true;
+  if (authErr || !createdUser.user) {
+    return {
+      ok: false,
+      error: authErr?.message || "Failed to create owner account.",
+    };
   }
 
-  const baseSlug = slugify(cleanName) || "restaurant";
-  const slug = `${baseSlug}-${Math.random().toString(36).slice(2, 6)}`;
+  const ownerId = createdUser.user.id;
 
-  const { data: restaurant, error: restErr } = await admin
-    .from("restaurants")
+  // 2. Create Organization (with payment/recovery details)
+  const { data: organization, error: orgErr } = await admin
+    .from("organizations")
     .insert({
-      name: cleanName,
-      slug,
-      logo_url: input.logoUrl,
-      address: input.address.trim() || null,
-      phone: input.phone.trim() || null,
+      owner_user_id: ownerId,
+      business_name: cleanBusiness,
+      monthly_fee: Math.max(0, Number(input.monthlyFee) || 0),
+      payment_status: input.paymentStatus || "paid",
+      next_due_date: input.nextDueDate || null,
+      last_paid_at:
+        input.paymentStatus === "paid" ? new Date().toISOString() : null,
+      payment_note: input.paymentNote.trim() || null,
       is_active: true,
     })
     .select()
     .single();
 
-  if (restErr || !restaurant) {
-    if (createdNewAuthUser) await admin.auth.admin.deleteUser(ownerId);
+  if (orgErr || !organization) {
+    await admin.auth.admin.deleteUser(ownerId);
     return {
       ok: false,
-      error: restErr?.message || "Failed to create restaurant.",
+      error: orgErr?.message || "Failed to create organization.",
     };
   }
 
-  if (createdNewAuthUser) {
-    const { data: prof, error: profErr } = await admin
-      .from("profiles")
+  let createdBranch = null;
+
+  // 3. Optionally create initial branch + 5 starter tables
+  if (input.createFirstBranch) {
+    const bName = input.branchName.trim() || cleanBusiness;
+    const baseSlug = slugify(bName) || "restaurant";
+    const slug = `${baseSlug}-${Math.random().toString(36).slice(2, 6)}`;
+
+    const { data: branch, error: branchErr } = await admin
+      .from("restaurants")
       .insert({
-        id: ownerId,
-        role: "owner",
-        restaurant_id: restaurant.id,
-        full_name: input.ownerName.trim() || "Owner",
-        email: input.ownerEmail.trim().toLowerCase(),
+        organization_id: organization.id,
+        name: bName,
+        slug,
+        address: input.branchAddress.trim() || null,
+        phone: input.branchPhone.trim() || null,
+        is_active: true,
       })
       .select()
       .single();
 
-    if (profErr) {
-      await admin.from("restaurants").delete().eq("id", restaurant.id);
+    if (branchErr || !branch) {
+      await admin.from("organizations").delete().eq("id", organization.id);
       await admin.auth.admin.deleteUser(ownerId);
-      return { ok: false, error: profErr.message };
+      return {
+        ok: false,
+        error: branchErr?.message || "Failed to create initial branch.",
+      };
     }
-    ownerProfile = prof;
-  } else {
-    // Ensure existing owner has restaurant_id set if null
+
+    createdBranch = branch;
+
+    await admin.from("tables").insert([
+      { restaurant_id: branch.id, label: "Table 1", is_active: true, is_open: false },
+      { restaurant_id: branch.id, label: "Table 2", is_active: true, is_open: false },
+      { restaurant_id: branch.id, label: "Table 3", is_active: true, is_open: false },
+      { restaurant_id: branch.id, label: "Table 4", is_active: true, is_open: false },
+      { restaurant_id: branch.id, label: "Table 5", is_active: true, is_open: false },
+    ]);
+  }
+
+  // 4. Create Owner Profile
+  const { data: ownerProfile, error: profErr } = await admin
+    .from("profiles")
+    .insert({
+      id: ownerId,
+      role: "owner",
+      organization_id: organization.id,
+      restaurant_id: createdBranch ? createdBranch.id : null,
+      full_name: cleanOwnerName,
+      email: cleanEmail,
+    })
+    .select()
+    .single();
+
+  if (profErr) {
+    if (createdBranch) {
+      await admin.from("restaurants").delete().eq("id", createdBranch.id);
+    }
+    await admin.from("organizations").delete().eq("id", organization.id);
+    await admin.auth.admin.deleteUser(ownerId);
+    return { ok: false, error: profErr.message };
+  }
+
+  if (createdBranch) {
     await admin
-      .from("profiles")
-      .update({ restaurant_id: restaurant.id })
-      .eq("id", ownerId)
-      .is("restaurant_id", null);
-  }
-
-  // Link owner -> restaurant in owner_restaurants (supports multi-branch food chains)
-  const { error: linkErr } = await admin
-    .from("owner_restaurants")
-    .insert({ user_id: ownerId, restaurant_id: restaurant.id });
-
-  if (linkErr) {
-    await admin.from("restaurants").delete().eq("id", restaurant.id);
-    if (createdNewAuthUser) await admin.auth.admin.deleteUser(ownerId);
-    return { ok: false, error: linkErr.message };
-  }
-
-  await admin.from("tables").insert([
-    { restaurant_id: restaurant.id, label: "Table 1", is_active: true, is_open: false },
-    { restaurant_id: restaurant.id, label: "Table 2", is_active: true, is_open: false },
-    { restaurant_id: restaurant.id, label: "Table 3", is_active: true, is_open: false },
-    { restaurant_id: restaurant.id, label: "Table 4", is_active: true, is_open: false },
-    { restaurant_id: restaurant.id, label: "Table 5", is_active: true, is_open: false },
-  ]);
-
-  const validItems = (input.initialMenu || []).filter(
-    (m) => m.name.trim() && Number(m.price) >= 0
-  );
-
-  if (validItems.length > 0) {
-    const categoryNames = Array.from(
-      new Set(validItems.map((m) => m.category.trim() || "Main Menu"))
-    );
-
-    const { data: createdCats } = await admin
-      .from("categories")
-      .insert(
-        categoryNames.map((cat, idx) => ({
-          restaurant_id: restaurant.id,
-          name: cat,
-          sort_order: idx + 1,
-        }))
-      )
-      .select();
-
-    const catMap = new Map<string, string>();
-    (createdCats || []).forEach((c) => catMap.set(c.name, c.id));
-
-    await admin.from("menu_items").insert(
-      validItems.map((m) => ({
-        restaurant_id: restaurant.id,
-        category_id: catMap.get(m.category.trim() || "Main Menu") || null,
-        name: m.name.trim(),
-        price: Number(m.price),
-        is_available: true,
-      }))
-    );
+      .from("owner_restaurants")
+      .insert({ user_id: ownerId, restaurant_id: createdBranch.id });
   }
 
   revalidatePath("/admin");
   return {
     ok: true,
-    restaurant,
+    organization,
     ownerProfile,
-    linkedOwnerId: ownerId,
+    branch: createdBranch,
   };
+}
+
+export async function updateOwnerAndRecoveryAction(input: {
+  organizationId: string;
+  businessName: string;
+  monthlyFee: number;
+  paymentStatus: RecoveryStatus;
+  nextDueDate: string;
+  paymentNote: string;
+  ownerUserId?: string;
+  ownerName?: string;
+  ownerEmail?: string;
+  newPassword?: string;
+}) {
+  await assertSuperAdmin();
+  const admin = createAdminClient();
+
+  const cleanBusiness = input.businessName.trim();
+  if (!cleanBusiness) {
+    return { ok: false, error: "Business name is required." };
+  }
+
+  const orgUpdate: {
+    business_name: string;
+    monthly_fee: number;
+    payment_status: RecoveryStatus;
+    next_due_date: string | null;
+    payment_note: string | null;
+    last_paid_at?: string;
+  } = {
+    business_name: cleanBusiness,
+    monthly_fee: Math.max(0, Number(input.monthlyFee) || 0),
+    payment_status: input.paymentStatus,
+    next_due_date: input.nextDueDate || null,
+    payment_note: input.paymentNote.trim() || null,
+  };
+
+  if (input.paymentStatus === "paid") {
+    orgUpdate.last_paid_at = new Date().toISOString();
+  }
+
+  const { data: organization, error: orgErr } = await admin
+    .from("organizations")
+    .update(orgUpdate)
+    .eq("id", input.organizationId)
+    .select()
+    .single();
+
+  if (orgErr || !organization) {
+    return {
+      ok: false,
+      error: orgErr?.message || "Failed to update organization.",
+    };
+  }
+
+  let ownerProfile = null;
+  if (input.ownerUserId) {
+    const cleanName = (input.ownerName || "").trim();
+    const cleanEmail = (input.ownerEmail || "").trim().toLowerCase();
+    const cleanPass = (input.newPassword || "").trim();
+
+    if (!cleanName || !cleanEmail) {
+      return { ok: false, error: "Owner name and email are required." };
+    }
+    if (cleanPass && cleanPass.length < 6) {
+      return {
+        ok: false,
+        error: "New password must be at least 6 characters.",
+      };
+    }
+
+    const authUpdate: {
+      email: string;
+      email_confirm: boolean;
+      password?: string;
+      user_metadata: { full_name: string };
+    } = {
+      email: cleanEmail,
+      email_confirm: true,
+      user_metadata: { full_name: cleanName },
+    };
+    if (cleanPass) authUpdate.password = cleanPass;
+
+    const { error: authErr } = await admin.auth.admin.updateUserById(
+      input.ownerUserId,
+      authUpdate
+    );
+    if (authErr) return { ok: false, error: authErr.message };
+
+    const { data: prof, error: profErr } = await admin
+      .from("profiles")
+      .update({ full_name: cleanName, email: cleanEmail })
+      .eq("id", input.ownerUserId)
+      .select()
+      .single();
+
+    if (profErr) return { ok: false, error: profErr.message };
+    ownerProfile = prof;
+  }
+
+  revalidatePath("/admin");
+  return { ok: true, organization, ownerProfile };
+}
+
+export async function markOrganizationPaidAction(organizationId: string) {
+  await assertSuperAdmin();
+  const admin = createAdminClient();
+
+  const nextMonth = new Date();
+  nextMonth.setMonth(nextMonth.getMonth() + 1);
+  const nextDue = nextMonth.toISOString().slice(0, 10);
+
+  const { data: organization, error } = await admin
+    .from("organizations")
+    .update({
+      payment_status: "paid",
+      last_paid_at: new Date().toISOString(),
+      next_due_date: nextDue,
+    })
+    .eq("id", organizationId)
+    .select()
+    .single();
+
+  if (error || !organization) {
+    return { ok: false, error: error?.message || "Failed to mark as paid." };
+  }
+
+  revalidatePath("/admin");
+  return { ok: true, organization };
+}
+
+export async function toggleOrganizationActiveAction(
+  organizationId: string,
+  nextActive: boolean
+) {
+  await assertSuperAdmin();
+  const admin = createAdminClient();
+
+  const { data: organization, error } = await admin
+    .from("organizations")
+    .update({ is_active: nextActive })
+    .eq("id", organizationId)
+    .select()
+    .single();
+
+  if (error || !organization) {
+    return { ok: false, error: error?.message || "Failed to update status." };
+  }
+
+  revalidatePath("/admin");
+  revalidatePath("/owner");
+  revalidatePath("/kitchen");
+  return { ok: true, organization };
 }
 
 export async function createSuperAdminAction(input: {
@@ -232,6 +366,7 @@ export async function createSuperAdminAction(input: {
   const { error: profErr } = await admin.from("profiles").insert({
     id: createdUser.user.id,
     role: "super_admin",
+    organization_id: null,
     restaurant_id: null,
     full_name: input.fullName.trim() || "Platform Admin",
     email: cleanEmail,
@@ -244,121 +379,6 @@ export async function createSuperAdminAction(input: {
 
   revalidatePath("/admin");
   return { ok: true };
-}
-
-export async function updateRestaurantAndOwnerAction(input: {
-  restaurantId: string;
-  name: string;
-  address: string;
-  phone: string;
-  logoUrl?: string | null;
-  ownerUserId?: string;
-  ownerName?: string;
-  ownerEmail?: string;
-  newPassword?: string;
-}) {
-  await assertSuperAdmin();
-  const admin = createAdminClient();
-
-  const cleanRestName = input.name.trim();
-  if (!cleanRestName) {
-    return { ok: false, error: "Restaurant name is required." };
-  }
-
-  const restUpdate: {
-    name: string;
-    address: string | null;
-    phone: string | null;
-    logo_url?: string | null;
-  } = {
-    name: cleanRestName,
-    address: input.address.trim() || null,
-    phone: input.phone.trim() || null,
-  };
-  if (input.logoUrl !== undefined) {
-    restUpdate.logo_url = input.logoUrl;
-  }
-
-  const { data: updatedRestaurant, error: restErr } = await admin
-    .from("restaurants")
-    .update(restUpdate)
-    .eq("id", input.restaurantId)
-    .select()
-    .single();
-
-  if (restErr || !updatedRestaurant) {
-    return {
-      ok: false,
-      error: restErr?.message || "Failed to update restaurant.",
-    };
-  }
-
-  let updatedOwner = null;
-
-  if (input.ownerUserId) {
-    const cleanOwnerName = (input.ownerName || "").trim();
-    const cleanOwnerEmail = (input.ownerEmail || "").trim().toLowerCase();
-    const cleanPass = (input.newPassword || "").trim();
-
-    if (!cleanOwnerName || !cleanOwnerEmail) {
-      return {
-        ok: false,
-        error: "Owner name and email are required.",
-      };
-    }
-
-    if (cleanPass && cleanPass.length < 6) {
-      return {
-        ok: false,
-        error: "New password must be at least 6 characters.",
-      };
-    }
-
-    const authUpdate: {
-      email: string;
-      email_confirm: boolean;
-      password?: string;
-      user_metadata: { full_name: string };
-    } = {
-      email: cleanOwnerEmail,
-      email_confirm: true,
-      user_metadata: { full_name: cleanOwnerName },
-    };
-
-    if (cleanPass) {
-      authUpdate.password = cleanPass;
-    }
-
-    const { error: authErr } = await admin.auth.admin.updateUserById(
-      input.ownerUserId,
-      authUpdate
-    );
-
-    if (authErr) {
-      return { ok: false, error: authErr.message };
-    }
-
-    const { data: prof, error: profErr } = await admin
-      .from("profiles")
-      .update({
-        full_name: cleanOwnerName,
-        email: cleanOwnerEmail,
-      })
-      .eq("id", input.ownerUserId)
-      .select()
-      .single();
-
-    if (profErr) {
-      return { ok: false, error: profErr.message };
-    }
-    updatedOwner = prof;
-  }
-
-  revalidatePath("/admin");
-  revalidatePath("/owner");
-  revalidatePath("/kitchen");
-
-  return { ok: true, restaurant: updatedRestaurant, ownerProfile: updatedOwner };
 }
 
 export async function resetOwnerPasswordAction(
@@ -384,4 +404,128 @@ export async function resetOwnerPasswordAction(
   }
 
   return { ok: true };
+}
+
+export async function deleteOwnerOrganizationAction(input: {
+  organizationId: string;
+  adminPassword: string;
+}) {
+  const superAdmin = await assertSuperAdmin();
+
+  if (!input.organizationId || !input.adminPassword) {
+    return {
+      ok: false,
+      error: "Please enter your Super Admin password to confirm deletion.",
+    };
+  }
+
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !anonKey) {
+    return { ok: false, error: "Supabase configuration is missing." };
+  }
+
+  // Verify the currently logged-in Super Admin's password without disturbing cookies
+  const verifier = createSupabaseJsClient(url, anonKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  const { data: verifyData, error: verifyErr } =
+    await verifier.auth.signInWithPassword({
+      email: superAdmin.email,
+      password: input.adminPassword,
+    });
+
+  if (verifyErr || !verifyData.user || verifyData.user.id !== superAdmin.id) {
+    return {
+      ok: false,
+      error: "Incorrect Super Admin password. Deletion cancelled.",
+    };
+  }
+
+  const admin = createAdminClient();
+
+  // 1. Collect all branches belonging to this organization
+  const { data: orgBranches } = await admin
+    .from("restaurants")
+    .select("id")
+    .eq("organization_id", input.organizationId);
+
+  const { data: orgRow } = await admin
+    .from("organizations")
+    .select("owner_user_id")
+    .eq("id", input.organizationId)
+    .maybeSingle();
+
+  const branchIds = new Set<string>((orgBranches || []).map((b) => b.id));
+
+  if (orgRow?.owner_user_id) {
+    const { data: ownerLinks } = await admin
+      .from("owner_restaurants")
+      .select("restaurant_id")
+      .eq("user_id", orgRow.owner_user_id);
+    (ownerLinks || []).forEach((l) => branchIds.add(l.restaurant_id));
+  }
+
+  const branchIdList = Array.from(branchIds);
+
+  // 2. Collect all owner + branch staff user IDs (never touch super_admin accounts)
+  const { data: orgProfiles } = await admin
+    .from("profiles")
+    .select("id, role")
+    .eq("organization_id", input.organizationId)
+    .neq("role", "super_admin");
+
+  const userIdsToDelete = new Set<string>(
+    (orgProfiles || []).map((p) => p.id)
+  );
+  if (orgRow?.owner_user_id && orgRow.owner_user_id !== superAdmin.id) {
+    userIdsToDelete.add(orgRow.owner_user_id);
+  }
+
+  // 3. Delete orders first (because orders.table_id is ON DELETE RESTRICT)
+  if (branchIdList.length > 0) {
+    const { error: ordErr } = await admin
+      .from("orders")
+      .delete()
+      .in("restaurant_id", branchIdList);
+    if (ordErr) {
+      return { ok: false, error: `Failed to delete orders: ${ordErr.message}` };
+    }
+
+    // 4. Delete all branches (cascades tables, categories, menu_items, menu_changes, owner_restaurants)
+    const { error: restErr } = await admin
+      .from("restaurants")
+      .delete()
+      .in("id", branchIdList);
+    if (restErr) {
+      return {
+        ok: false,
+        error: `Failed to delete branches: ${restErr.message}`,
+      };
+    }
+  }
+
+  // 5. Delete organization record
+  const { error: orgDelErr } = await admin
+    .from("organizations")
+    .delete()
+    .eq("id", input.organizationId);
+
+  if (orgDelErr) {
+    return {
+      ok: false,
+      error: `Failed to delete organization: ${orgDelErr.message}`,
+    };
+  }
+
+  // 6. Delete owner & all branch staff profiles + auth accounts
+  for (const uid of userIdsToDelete) {
+    await admin.from("profiles").delete().eq("id", uid);
+    await admin.auth.admin.deleteUser(uid);
+  }
+
+  revalidatePath("/admin");
+  revalidatePath("/owner");
+  revalidatePath("/kitchen");
+  return { ok: true, deletedBranchesCount: branchIdList.length };
 }

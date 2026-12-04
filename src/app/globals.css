@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f8fafc;
+  --background: #f4f6fa;
   --foreground: #0f172a;
 }
 
@@ -12,7 +12,7 @@
 
 html,
 body {
-  overflow-x: hidden;
+  overflow-x: clip;
   background: var(--background);
   color: var(--foreground);
 }
@@ -32,11 +32,11 @@ body {
 @keyframes scaleIn {
   from {
     opacity: 0;
-    transform: scale(0.96);
+    transform: scale(0.97) translateY(6px);
   }
   to {
     opacity: 1;
-    transform: scale(1);
+    transform: scale(1) translateY(0);
   }
 }
 
@@ -60,20 +60,67 @@ body {
   }
 }
 
+/* Use backwards fill so elements do not retain a permanent transform stacking context */
 .animate-fade-up {
-  animation: fadeUp 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: fadeUp 0.32s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .animate-scale-in {
-  animation: scaleIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: scaleIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .animate-slide-up {
-  animation: slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: slideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .animate-new-order {
   animation: newOrderPulse 2.2s infinite;
+}
+
+/* Shared SaaS control tokens */
+.ui-input {
+  width: 100%;
+  border-radius: 0.75rem;
+  border: 1px solid #cbd5e1;
+  background-color: #f8fafc;
+  padding: 0.625rem 0.875rem;
+  font-size: 0.9375rem;
+  line-height: 1.35rem;
+  color: #0f172a;
+  outline: none;
+  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+}
+
+@media (min-width: 640px) {
+  .ui-input {
+    font-size: 0.875rem;
+  }
+}
+
+.ui-input:hover {
+  border-color: #94a3b8;
+}
+
+.ui-input:focus {
+  border-color: #f97316;
+  background-color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.14);
+}
+
+.ui-input-purple:focus,
+.ui-input-indigo:focus {
+  border-color: #4f46e5;
+  background-color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14);
+}
+
+.ui-card {
+  border-radius: 1.25rem;
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  background-color: #ffffff;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 4px 16px -4px rgba(15, 23, 42, 0.04);
 }
 
 /* Hide scrollbars for mobile horizontal category strips */

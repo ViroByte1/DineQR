@@ -15,6 +15,7 @@ import {
   Store,
   ShieldCheck,
   Sparkles,
+  UserCog,
 } from "lucide-react";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 
@@ -68,10 +69,14 @@ function LoginForm() {
         return;
       }
 
-      if (nextParam && nextParam.startsWith("/")) {
+      if (profile.role === "super_admin") {
+        router.push(
+          nextParam && nextParam.startsWith("/admin") ? nextParam : "/admin"
+        );
+      } else if (profile.role === "kitchen_staff") {
+        router.push("/kitchen");
+      } else if (nextParam && nextParam.startsWith("/")) {
         router.push(nextParam);
-      } else if (profile.role === "super_admin") {
-        router.push("/admin");
       } else {
         router.push("/owner");
       }
@@ -165,16 +170,20 @@ function LoginForm() {
 
       {/* Role badges footer */}
       <div className="mt-6 border-t border-slate-100 pt-4">
-        <p className="mb-2 text-center text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+        <p className="mb-2.5 text-center text-[11px] font-bold uppercase tracking-wider text-slate-400">
           Automatic Role Routing
         </p>
-        <div className="grid grid-cols-3 gap-2 text-center text-[11px] font-semibold text-slate-600">
+        <div className="grid grid-cols-2 gap-2 text-center text-[11px] font-semibold text-slate-600 sm:grid-cols-4">
           <div className="rounded-xl bg-slate-50 px-2 py-2">
-            <ChefHat className="mx-auto mb-1 h-4 w-4 text-blue-500" />
+            <ChefHat className="mx-auto mb-1 h-4 w-4 text-amber-500" />
             Kitchen
           </div>
           <div className="rounded-xl bg-slate-50 px-2 py-2">
-            <Store className="mx-auto mb-1 h-4 w-4 text-emerald-500" />
+            <UserCog className="mx-auto mb-1 h-4 w-4 text-blue-500" />
+            Manager
+          </div>
+          <div className="rounded-xl bg-slate-50 px-2 py-2">
+            <Store className="mx-auto mb-1 h-4 w-4 text-orange-500" />
             Owner
           </div>
           <div className="rounded-xl bg-slate-50 px-2 py-2">

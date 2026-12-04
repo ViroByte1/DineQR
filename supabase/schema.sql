@@ -7,8 +7,22 @@ create extension if not exists pgcrypto;
 
 -- 1. TABLES
 -- ------------------------------------------------------------
+create table if not exists public.organizations (
+  id uuid primary key default gen_random_uuid(),
+  owner_user_id uuid unique references auth.users(id) on delete set null,
+  business_name text not null,
+  monthly_fee numeric(10, 2) not null default 0,
+  payment_status text not null default 'paid' check (payment_status in ('paid', 'pending', 'overdue')),
+  next_due_date date,
+  last_paid_at timestamptz,
+  payment_note text,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
 create table if not exists public.restaurants (
   id uuid primary key default gen_random_uuid(),
+  organization_id uuid references public.organizations(id) on delete set null,
   name text not null,
   slug text not null unique,
   logo_url text,
@@ -20,7 +34,8 @@ create table if not exists public.restaurants (
 
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
-  role text not null check (role in ('super_admin', 'owner')),
+  role text not null check (role in ('super_admin', 'owner', 'branch_manager', 'kitchen_staff')),
+  organization_id uuid references public.organizations(id) on delete set null,
   restaurant_id uuid references public.restaurants(id) on delete set null,
   full_name text,
   email text,

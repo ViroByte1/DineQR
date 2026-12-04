@@ -41,6 +41,9 @@ export async function requireRole(allowedRoles: UserRole[], nextPath: string) {
     if (session.profile.role === "super_admin") {
       redirect("/admin");
     }
+    if (session.profile.role === "kitchen_staff") {
+      redirect("/kitchen");
+    }
     redirect("/owner");
   }
 

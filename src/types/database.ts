@@ -1,4 +1,8 @@
-export type UserRole = "super_admin" | "owner";
+export type UserRole =
+  | "super_admin"
+  | "owner"
+  | "branch_manager"
+  | "kitchen_staff";
 
 export type OrderStatus =
   | "new"
@@ -10,9 +14,24 @@ export type OrderStatus =
 
 export type PaymentMethod = "cash" | "jazzcash" | "easypaisa";
 export type PaymentStatus = "unpaid" | "demo_paid" | "paid";
+export type RecoveryStatus = "paid" | "pending" | "overdue";
+
+export interface Organization {
+  id: string;
+  owner_user_id: string | null;
+  business_name: string;
+  monthly_fee: number;
+  payment_status: RecoveryStatus;
+  next_due_date: string | null;
+  last_paid_at: string | null;
+  payment_note: string | null;
+  is_active: boolean;
+  created_at: string;
+}
 
 export interface Restaurant {
   id: string;
+  organization_id: string | null;
   name: string;
   slug: string;
   logo_url: string | null;
@@ -25,6 +44,7 @@ export interface Restaurant {
 export interface Profile {
   id: string;
   role: UserRole;
+  organization_id: string | null;
   restaurant_id: string | null;
   full_name: string | null;
   email: string | null;
