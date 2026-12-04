@@ -635,7 +635,7 @@ export default function OwnerDashboardClient({
                   Owner Portal
                 </h1>
                 <p className="text-xs text-slate-500">
-                  Set up your first branch to unlock menus &amp; QR ordering
+                  Contact your platform administrator to provision your first branch
                 </p>
               </div>
             </div>

@@ -27,20 +27,25 @@ import {
   MapPin,
   Phone,
   TrendingUp,
+  Copy,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import UserProfileMenu from "@/components/UserProfileMenu";
 import PasswordInput from "@/components/PasswordInput";
 import Modal from "@/components/ui/Modal";
 import StatCard from "@/components/ui/StatCard";
+import ImageUploadDropzone from "@/components/ui/ImageUploadDropzone";
 import {
+  addBranchToOrganizationAction,
   createOwnerOrganizationAction,
   createSuperAdminAction,
   deleteOwnerOrganizationAction,
   markOrganizationPaidAction,
   resetOwnerPasswordAction,
+  toggleBranchActiveByAdminAction,
   toggleOrganizationActiveAction,
   updateOwnerAndRecoveryAction,
+  type InitialBranchMenuInput,
 } from "@/app/admin/actions";
 import { formatPKR } from "@/lib/utils";
 import type {
@@ -58,6 +63,18 @@ interface AdminProps {
 }
 
 type AdminSection = "owners" | "branches";
+
+function getOrgBilling(org: Organization) {
+  const total = Math.max(0, Number(org.monthly_fee || 0));
+  const paid =
+    typeof org.paid_amount === "number"
+      ? Math.min(total, Math.max(0, Number(org.paid_amount)))
+      : org.payment_status === "paid"
+      ? total
+      : 0;
+  const pending = Math.max(0, total - paid);
+  return { total, paid, pending };
+}
 
 export default function SuperAdminClient({
   profile,
@@ -94,12 +111,37 @@ export default function SuperAdminClient({
   const [branchName, setBranchName] = useState("");
   const [branchPhone, setBranchPhone] = useState("");
   const [branchAddress, setBranchAddress] = useState("");
+  const [branchTableCount, setBranchTableCount] = useState("5");
+  const [branchLogoFile, setBranchLogoFile] = useState<File | null>(null);
+  const [branchMenuRows, setBranchMenuRows] = useState<
+    InitialBranchMenuInput[]
+  >([
+    { category: "Main Course", name: "Chicken Karahi (Half)", price: 1450 },
+    { category: "Drinks", name: "Mint Margarita", price: 250 },
+  ]);
+
+  // Add Sub-Branch Modal (Super Admin controlled + extra fee tracking)
+  const [addBranchOpen, setAddBranchOpen] = useState(false);
+  const [nbOrgId, setNbOrgId] = useState("");
+  const [nbName, setNbName] = useState("");
+  const [nbPhone, setNbPhone] = useState("");
+  const [nbAddress, setNbAddress] = useState("");
+  const [nbTableCount, setNbTableCount] = useState("5");
+  const [nbCopyFromId, setNbCopyFromId] = useState("");
+  const [nbLogoFile, setNbLogoFile] = useState<File | null>(null);
+  const [nbExtraFee, setNbExtraFee] = useState("");
+  const [nbPaymentStatus, setNbPaymentStatus] =
+    useState<RecoveryStatus>("pending");
+  const [nbNextDueDate, setNbNextDueDate] = useState("");
+  const [nbPaymentNote, setNbPaymentNote] = useState("");
+  const [addingBranch, setAddingBranch] = useState(false);
 
   // Edit Owner & Recovery Modal
   const [editTarget, setEditTarget] = useState<{
     organizationId: string;
     businessName: string;
     monthlyFee: string;
+    paidAmount: string;
     paymentStatus: RecoveryStatus;
     nextDueDate: string;
     paymentNote: string;
@@ -144,20 +186,25 @@ export default function SuperAdminClient({
 
   const recoveryStats = useMemo(() => {
     const activeOwners = organizations.filter((o) => o.is_active).length;
-    const paidOrgs = organizations.filter((o) => o.payment_status === "paid");
+    const paidOrgs = organizations.filter((o) => {
+      const b = getOrgBilling(o);
+      return b.pending === 0 && o.payment_status === "paid";
+    });
     const pendingOrgs = organizations.filter(
-      (o) => o.payment_status === "pending"
+      (o) => o.payment_status === "pending" || (o.payment_status === "paid" && getOrgBilling(o).pending > 0)
     );
     const overdueOrgs = organizations.filter(
       (o) => o.payment_status === "overdue"
     );
-    const unpaidOrgs = [...pendingOrgs, ...overdueOrgs];
-    const paidTotal = paidOrgs.reduce(
-      (s, o) => s + Number(o.monthly_fee || 0),
+    const unpaidOrgs = organizations.filter(
+      (o) => getOrgBilling(o).pending > 0 || o.payment_status !== "paid"
+    );
+    const paidTotal = organizations.reduce(
+      (s, o) => s + getOrgBilling(o).paid,
       0
     );
-    const receivableTotal = unpaidOrgs.reduce(
-      (s, o) => s + Number(o.monthly_fee || 0),
+    const receivableTotal = organizations.reduce(
+      (s, o) => s + getOrgBilling(o).pending,
       0
     );
     const totalMrr = paidTotal + receivableTotal;
@@ -221,6 +268,22 @@ export default function SuperAdminClient({
     e.preventDefault();
     setCreating(true);
     try {
+      let branchLogoUrl: string | null = null;
+      if (createFirstBranch && branchLogoFile) {
+        const supabase = createClient();
+        const ext = branchLogoFile.name.split(".").pop() || "png";
+        const path = `logos/owner-init-${Date.now()}.${ext}`;
+        const { error: upErr } = await supabase.storage
+          .from("food-photos")
+          .upload(path, branchLogoFile, { upsert: true });
+        if (upErr) {
+          notify(`Logo upload failed: ${upErr.message}`);
+          return;
+        }
+        branchLogoUrl = supabase.storage.from("food-photos").getPublicUrl(path)
+          .data.publicUrl;
+      }
+
       const res = await createOwnerOrganizationAction({
         businessName,
         ownerName,
@@ -234,6 +297,9 @@ export default function SuperAdminClient({
         branchName: branchName || businessName,
         branchPhone,
         branchAddress,
+        branchLogoUrl,
+        tableCount: Number(branchTableCount) || 5,
+        initialMenu: createFirstBranch ? branchMenuRows : undefined,
       });
 
       if (!res.ok) {
@@ -263,11 +329,107 @@ export default function SuperAdminClient({
       setBranchName("");
       setBranchPhone("");
       setBranchAddress("");
+      setBranchTableCount("5");
+      setBranchLogoFile(null);
       notify("Owner account created!");
       router.refresh();
     } finally {
       setCreating(false);
     }
+  }
+
+  function openAddBranchModal(orgId?: string) {
+    const targetOrg =
+      organizations.find((o) => o.id === orgId) || organizations[0];
+    if (!targetOrg) {
+      notify("Create a restaurant owner first.");
+      return;
+    }
+    const orgExistingBranches = branches.filter(
+      (b) => b.organization_id === targetOrg.id
+    );
+    setNbOrgId(targetOrg.id);
+    setNbName("");
+    setNbPhone("");
+    setNbAddress("");
+    setNbTableCount("5");
+    setNbCopyFromId(orgExistingBranches[0]?.id || "");
+    setNbLogoFile(null);
+    setNbExtraFee("");
+    setNbPaymentStatus("pending");
+    setNbNextDueDate(targetOrg.next_due_date || "");
+    setNbPaymentNote("");
+    setAddBranchOpen(true);
+  }
+
+  async function handleAddBranchToOrg(e: React.FormEvent) {
+    e.preventDefault();
+    if (!nbOrgId || !nbName.trim()) return;
+    setAddingBranch(true);
+    try {
+      let logoUrl: string | null = null;
+      if (nbLogoFile) {
+        const supabase = createClient();
+        const ext = nbLogoFile.name.split(".").pop() || "png";
+        const path = `logos/admin-${nbOrgId}-${Date.now()}.${ext}`;
+        const { error: upErr } = await supabase.storage
+          .from("food-photos")
+          .upload(path, nbLogoFile, { upsert: true });
+        if (upErr) {
+          notify(`Logo upload failed: ${upErr.message}`);
+          return;
+        }
+        logoUrl = supabase.storage.from("food-photos").getPublicUrl(path).data
+          .publicUrl;
+      }
+
+      const res = await addBranchToOrganizationAction({
+        organizationId: nbOrgId,
+        branchName: nbName,
+        branchPhone: nbPhone,
+        branchAddress: nbAddress,
+        logoUrl,
+        tableCount: Number(nbTableCount) || 5,
+        copyFromRestaurantId: nbCopyFromId || undefined,
+        extraMonthlyFee: Number(nbExtraFee) || 0,
+        paymentStatus: nbPaymentStatus,
+        nextDueDate: nbNextDueDate || undefined,
+        paymentNote: nbPaymentNote,
+      });
+
+      if (!res.ok || !res.branch) {
+        notify(res.error || "Failed to add sub-branch");
+        return;
+      }
+
+      setBranches((prev) => [...prev, res.branch as Restaurant]);
+      if (res.organization) {
+        const updatedOrg = res.organization as Organization;
+        setOrganizations((prev) =>
+          prev.map((o) => (o.id === updatedOrg.id ? updatedOrg : o))
+        );
+      }
+
+      setAddBranchOpen(false);
+      notify(`Sub-branch "${(res.branch as Restaurant).name}" added & billing updated!`);
+      router.refresh();
+    } finally {
+      setAddingBranch(false);
+    }
+  }
+
+  async function handleToggleBranchActive(branch: Restaurant) {
+    const res = await toggleBranchActiveByAdminAction(
+      branch.id,
+      !branch.is_active
+    );
+    if (!res.ok || !res.branch) {
+      notify(res.error || "Failed to update branch");
+      return;
+    }
+    const updated = res.branch as Restaurant;
+    setBranches((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+    notify(`${updated.name} is now ${updated.is_active ? "Active" : "Closed"}.`);
   }
 
   async function handleMarkPaid(org: Organization) {
@@ -855,44 +1017,79 @@ export default function SuperAdminClient({
                           </div>
 
                           {/* Billing & Recovery Box */}
-                          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/50 p-3">
-                            <div>
-                              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                                Monthly Recovery
-                              </span>
-                              <p className="text-base font-black tabular-nums text-slate-900">
-                                {formatPKR(org.monthly_fee)}
-                                <span className="text-xs font-semibold text-slate-400">
-                                  /mo
-                                </span>
-                              </p>
-                              {org.next_due_date && (
-                                <p className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-500">
-                                  <Calendar className="h-3 w-3 text-slate-400" />
-                                  Due: {org.next_due_date}
-                                </p>
-                              )}
-                              {org.payment_note && (
-                                <p className="mt-0.5 text-[11px] text-slate-500">
-                                  {org.payment_note}
-                                </p>
-                              )}
-                            </div>
-                            {renderRecoveryBadge(org.payment_status)}
-                          </div>
+                          {(() => {
+                            const billing = getOrgBilling(org);
+                            return (
+                              <div className="mt-3 rounded-xl border border-slate-100 bg-slate-50/50 p-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div>
+                                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                      Monthly Recovery
+                                    </span>
+                                    <p className="text-base font-black tabular-nums text-slate-900">
+                                      {formatPKR(billing.total)}
+                                      <span className="text-xs font-semibold text-slate-400">
+                                        /mo
+                                      </span>
+                                    </p>
+                                  </div>
+                                  {renderRecoveryBadge(org.payment_status)}
+                                </div>
+
+                                {(billing.paid > 0 || billing.pending > 0) && (
+                                  <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-bold">
+                                    {billing.paid > 0 && (
+                                      <span className="rounded-lg bg-emerald-100 px-2 py-0.5 tabular-nums text-emerald-800">
+                                        Paid: {formatPKR(billing.paid)}
+                                      </span>
+                                    )}
+                                    {billing.pending > 0 && (
+                                      <span className="rounded-lg bg-amber-100 px-2 py-0.5 tabular-nums text-amber-800">
+                                        Pending: {formatPKR(billing.pending)}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+
+                                {org.next_due_date && (
+                                  <p className="mt-1.5 flex items-center gap-1 text-[11px] text-slate-500">
+                                    <Calendar className="h-3 w-3 text-slate-400" />
+                                    Due: {org.next_due_date}
+                                  </p>
+                                )}
+                                {org.payment_note && (
+                                  <p className="mt-0.5 text-[11px] text-slate-500">
+                                    {org.payment_note}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </div>
 
                         {/* Actions Bar */}
                         <div className="mt-4 space-y-2 border-t border-slate-100 pt-3.5">
-                          {org.payment_status !== "paid" && (
+                          <div className="flex flex-wrap gap-2">
                             <button
-                              onClick={() => handleMarkPaid(org)}
-                              className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700"
+                              type="button"
+                              onClick={() => openAddBranchModal(org.id)}
+                              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-indigo-700"
                             >
-                              <CheckCircle2 className="h-3.5 w-3.5" /> Mark
-                              Monthly Fee Paid
+                              <Plus className="h-3.5 w-3.5" /> Add Branch
                             </button>
-                          )}
+                            {(org.payment_status !== "paid" ||
+                              getOrgBilling(org).pending > 0) && (
+                              <button
+                                onClick={() => handleMarkPaid(org)}
+                                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" />{" "}
+                                {getOrgBilling(org).pending > 0
+                                  ? `Mark ${formatPKR(getOrgBilling(org).pending)} Paid`
+                                  : "Mark Paid"}
+                              </button>
+                            )}
+                          </div>
 
                           <div className="flex flex-wrap items-center gap-1.5">
                             <button
@@ -901,6 +1098,7 @@ export default function SuperAdminClient({
                                   organizationId: org.id,
                                   businessName: org.business_name,
                                   monthlyFee: String(org.monthly_fee ?? 0),
+                                  paidAmount: String(getOrgBilling(org).paid),
                                   paymentStatus: org.payment_status,
                                   nextDueDate: org.next_due_date || "",
                                   paymentNote: org.payment_note || "",
@@ -1058,6 +1256,23 @@ export default function SuperAdminClient({
                                 </span>
                                 {renderRecoveryBadge(org.payment_status)}
                               </div>
+                              {(() => {
+                                const billing = getOrgBilling(org);
+                                if (billing.paid > 0 && billing.pending > 0) {
+                                  return (
+                                    <div className="mt-1 flex flex-wrap gap-1.5 text-[11px] font-bold">
+                                      <span className="text-emerald-700">
+                                        Paid: {formatPKR(billing.paid)}
+                                      </span>
+                                      <span className="text-slate-300">•</span>
+                                      <span className="text-amber-700">
+                                        Pending: {formatPKR(billing.pending)}
+                                      </span>
+                                    </div>
+                                  );
+                                }
+                                return null;
+                              })()}
                               {org.next_due_date && (
                                 <div className="mt-1 flex items-center gap-1 text-slate-500">
                                   <Calendar className="h-3 w-3 text-slate-400" />
@@ -1087,7 +1302,15 @@ export default function SuperAdminClient({
 
                             <td className="px-5 py-4 text-right">
                               <div className="inline-flex flex-wrap justify-end gap-1.5">
-                                {org.payment_status !== "paid" && (
+                                <button
+                                  type="button"
+                                  onClick={() => openAddBranchModal(org.id)}
+                                  className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-indigo-700"
+                                >
+                                  <Plus className="h-3.5 w-3.5" /> Branch
+                                </button>
+                                {(org.payment_status !== "paid" ||
+                                  getOrgBilling(org).pending > 0) && (
                                   <button
                                     onClick={() => handleMarkPaid(org)}
                                     className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
@@ -1102,6 +1325,7 @@ export default function SuperAdminClient({
                                       organizationId: org.id,
                                       businessName: org.business_name,
                                       monthlyFee: String(org.monthly_fee ?? 0),
+                                      paidAmount: String(getOrgBilling(org).paid),
                                       paymentStatus: org.payment_status,
                                       nextDueDate: org.next_due_date || "",
                                       paymentNote: org.payment_note || "",
@@ -1178,14 +1402,25 @@ export default function SuperAdminClient({
                     Directory of every branch across all onboarded client owners.
                   </p>
                 </div>
-                <div className="relative">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                  <input
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Filter branches..."
-                    className="rounded-xl border border-slate-200 bg-slate-50 py-2 pl-8 pr-3 text-xs font-medium outline-none transition focus:border-indigo-600 focus:bg-white"
-                  />
+                <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+                  <div className="relative w-full sm:w-56">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Filter branches..."
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-8 pr-3 text-xs font-medium outline-none transition focus:border-indigo-600 focus:bg-white"
+                    />
+                  </div>
+                  {organizations.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => openAddBranchModal()}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-indigo-700"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add Sub-Branch
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -1244,6 +1479,20 @@ export default function SuperAdminClient({
                           <TrendingUp className="h-3.5 w-3.5 shrink-0" />/
                           {b.slug}
                         </p>
+                      </div>
+                      <div className="mt-3 flex gap-2 border-t border-slate-200/60 pt-2.5">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleBranchActive(b)}
+                          className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                            b.is_active
+                              ? "border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
+                              : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                          }`}
+                        >
+                          <Power className="h-3.5 w-3.5" />
+                          {b.is_active ? "Suspend Branch" : "Activate Branch"}
+                        </button>
                       </div>
                     </div>
                   );
@@ -1406,43 +1655,154 @@ export default function SuperAdminClient({
                 onChange={(e) => setCreateFirstBranch(e.target.checked)}
                 className="h-4 w-4 accent-indigo-600"
               />
-              Also create first restaurant branch (5 starter tables)
+              Also create first restaurant branch
             </label>
 
             {createFirstBranch && (
-              <div className="grid gap-3 border-t border-slate-200/70 pt-3 sm:grid-cols-3">
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                    Branch Name
-                  </label>
-                  <input
-                    value={branchName}
-                    onChange={(e) => setBranchName(e.target.value)}
-                    placeholder="Defaults to Brand"
-                    className="ui-input ui-input-purple bg-white"
-                  />
+              <div className="space-y-4 border-t border-slate-200/70 pt-3">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      Branch Name
+                    </label>
+                    <input
+                      value={branchName}
+                      onChange={(e) => setBranchName(e.target.value)}
+                      placeholder="Defaults to Brand"
+                      className="ui-input ui-input-indigo bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      Starter Tables (1–30 QR codes)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={30}
+                      value={branchTableCount}
+                      onChange={(e) => setBranchTableCount(e.target.value)}
+                      placeholder="5"
+                      className="ui-input ui-input-indigo bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      Branch Phone
+                    </label>
+                    <input
+                      value={branchPhone}
+                      onChange={(e) => setBranchPhone(e.target.value)}
+                      placeholder="+92 300 ..."
+                      className="ui-input ui-input-indigo bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      Branch Address
+                    </label>
+                    <input
+                      value={branchAddress}
+                      onChange={(e) => setBranchAddress(e.target.value)}
+                      placeholder="Area / Sector"
+                      className="ui-input ui-input-indigo bg-white"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                    Branch Phone
-                  </label>
-                  <input
-                    value={branchPhone}
-                    onChange={(e) => setBranchPhone(e.target.value)}
-                    placeholder="+92 300 ..."
-                    className="ui-input ui-input-purple bg-white"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                    Branch Address
-                  </label>
-                  <input
-                    value={branchAddress}
-                    onChange={(e) => setBranchAddress(e.target.value)}
-                    placeholder="Area / Sector"
-                    className="ui-input ui-input-purple bg-white"
-                  />
+
+                <ImageUploadDropzone
+                  label="Branch Logo (optional)"
+                  file={branchLogoFile}
+                  onChange={setBranchLogoFile}
+                  accent="purple"
+                />
+
+                <div className="space-y-2.5 border-t border-slate-200/70 pt-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                      Initial Menu Items (optional)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBranchMenuRows((prev) => [
+                          ...prev,
+                          { category: "Main Course", name: "", price: 0 },
+                        ])
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                    >
+                      <Plus className="h-3.5 w-3.5 text-indigo-600" /> Add Dish
+                    </button>
+                  </div>
+
+                  <div className="hidden grid-cols-12 gap-2 px-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 sm:grid">
+                    <span className="col-span-4">Category</span>
+                    <span className="col-span-5">Dish Name</span>
+                    <span className="col-span-3">Price (PKR)</span>
+                  </div>
+
+                  {branchMenuRows.map((row, idx) => (
+                    <div
+                      key={idx}
+                      className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-white p-2.5 sm:grid-cols-12 sm:border-0 sm:bg-transparent sm:p-0"
+                    >
+                      <input
+                        value={row.category}
+                        onChange={(e) =>
+                          setBranchMenuRows((prev) =>
+                            prev.map((r, i) =>
+                              i === idx ? { ...r, category: e.target.value } : r
+                            )
+                          )
+                        }
+                        placeholder="Category"
+                        className="ui-input ui-input-indigo bg-white sm:col-span-4 sm:py-1.5"
+                      />
+                      <input
+                        value={row.name}
+                        onChange={(e) =>
+                          setBranchMenuRows((prev) =>
+                            prev.map((r, i) =>
+                              i === idx ? { ...r, name: e.target.value } : r
+                            )
+                          )
+                        }
+                        placeholder="Dish Name"
+                        className="ui-input ui-input-indigo bg-white sm:col-span-5 sm:py-1.5"
+                      />
+                      <div className="flex gap-1.5 sm:col-span-3">
+                        <input
+                          type="number"
+                          min={0}
+                          value={row.price}
+                          onChange={(e) =>
+                            setBranchMenuRows((prev) =>
+                              prev.map((r, i) =>
+                                i === idx
+                                  ? { ...r, price: Number(e.target.value) }
+                                  : r
+                              )
+                            )
+                          }
+                          placeholder="Price"
+                          className="ui-input ui-input-indigo bg-white sm:py-1.5"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setBranchMenuRows((prev) =>
+                              prev.filter((_, i) => i !== idx)
+                            )
+                          }
+                          className="flex items-center justify-center rounded-xl border border-slate-200 bg-white px-2.5 text-slate-400 hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                          title="Remove dish"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
             )}
@@ -1488,6 +1848,7 @@ export default function SuperAdminClient({
                   organizationId: editTarget.organizationId,
                   businessName: editTarget.businessName,
                   monthlyFee: Number(editTarget.monthlyFee) || 0,
+                  paidAmount: Number(editTarget.paidAmount) || 0,
                   paymentStatus: editTarget.paymentStatus,
                   nextDueDate: editTarget.nextDueDate,
                   paymentNote: editTarget.paymentNote,
@@ -1543,10 +1904,10 @@ export default function SuperAdminClient({
                 />
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                    Monthly Fee (PKR)
+                    Total Monthly Fee (PKR)
                   </label>
                   <input
                     type="number"
@@ -1558,7 +1919,25 @@ export default function SuperAdminClient({
                         monthlyFee: e.target.value,
                       })
                     }
-                    className="ui-input ui-input-purple bg-white"
+                    className="ui-input ui-input-indigo bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                    Paid Amount (PKR)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editTarget.paidAmount}
+                    onChange={(e) =>
+                      setEditTarget({
+                        ...editTarget,
+                        paidAmount: e.target.value,
+                      })
+                    }
+                    className="ui-input ui-input-indigo bg-white"
                   />
                 </div>
 
@@ -1568,13 +1947,18 @@ export default function SuperAdminClient({
                   </label>
                   <select
                     value={editTarget.paymentStatus}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const nextStatus = e.target.value as RecoveryStatus;
                       setEditTarget({
                         ...editTarget,
-                        paymentStatus: e.target.value as RecoveryStatus,
-                      })
-                    }
-                    className="ui-input ui-input-purple bg-white"
+                        paymentStatus: nextStatus,
+                        paidAmount:
+                          nextStatus === "paid"
+                            ? editTarget.monthlyFee
+                            : editTarget.paidAmount,
+                      });
+                    }}
+                    className="ui-input ui-input-indigo bg-white"
                   >
                     <option value="paid">Paid</option>
                     <option value="pending">Pending</option>
@@ -1595,7 +1979,7 @@ export default function SuperAdminClient({
                         nextDueDate: e.target.value,
                       })
                     }
-                    className="ui-input ui-input-purple bg-white"
+                    className="ui-input ui-input-indigo bg-white"
                   />
                 </div>
               </div>
@@ -1917,6 +2301,268 @@ export default function SuperAdminClient({
             </form>
           </>
         )}
+      </Modal>
+
+      {/* Add Sub-Branch & Extra Billing Modal (Super Admin Only) */}
+      <Modal
+        open={addBranchOpen}
+        onClose={() => setAddBranchOpen(false)}
+        title="Add Sub-Branch to Owner"
+        subtitle="Provision an extra branch and track the additional monthly charge"
+        icon={<GitBranch className="h-5 w-5" />}
+        accent="purple"
+        size="2xl"
+      >
+        {(() => {
+          const selectedOrg = organizations.find((o) => o.id === nbOrgId);
+          const orgExistingBranches = branches.filter(
+            (b) => b.organization_id === nbOrgId
+          );
+          const curFee = Number(selectedOrg?.monthly_fee || 0);
+          const extraFee = Math.max(0, Number(nbExtraFee) || 0);
+          const newTotalFee = curFee + extraFee;
+
+          return (
+            <form onSubmit={handleAddBranchToOrg} className="space-y-5">
+              {/* Section 1: Owner & Branch Details */}
+              <div className="space-y-3.5 rounded-2xl border border-slate-200/80 bg-slate-50/60 p-4">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-900 text-xs font-extrabold text-white">
+                    1
+                  </span>
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                    Sub-Branch Details
+                  </h3>
+                </div>
+
+                <div className="grid gap-3.5 sm:grid-cols-2">
+                  <div className="sm:col-span-2">
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      Client Owner / Brand *
+                    </label>
+                    <select
+                      value={nbOrgId}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setNbOrgId(nextId);
+                        const nextBranches = branches.filter(
+                          (b) => b.organization_id === nextId
+                        );
+                        setNbCopyFromId(nextBranches[0]?.id || "");
+                      }}
+                      className="ui-input ui-input-indigo bg-white"
+                    >
+                      {organizations.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.business_name} (Current: {formatPKR(o.monthly_fee)}/mo)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      New Branch Name *
+                    </label>
+                    <input
+                      required
+                      value={nbName}
+                      onChange={(e) => setNbName(e.target.value)}
+                      placeholder="e.g. Lahori Tikka - Gulberg"
+                      className="ui-input ui-input-indigo bg-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      Branch Phone
+                    </label>
+                    <input
+                      value={nbPhone}
+                      onChange={(e) => setNbPhone(e.target.value)}
+                      placeholder="+92 300 ..."
+                      className="ui-input ui-input-indigo bg-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      Starter Tables (1–30 QR codes)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={30}
+                      value={nbTableCount}
+                      onChange={(e) => setNbTableCount(e.target.value)}
+                      className="ui-input ui-input-indigo bg-white"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      Branch Address
+                    </label>
+                    <input
+                      value={nbAddress}
+                      onChange={(e) => setNbAddress(e.target.value)}
+                      placeholder="Street, sector, or landmark"
+                      className="ui-input ui-input-indigo bg-white"
+                    />
+                  </div>
+
+                  {orgExistingBranches.length > 0 && (
+                    <div className="sm:col-span-2">
+                      <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                        <Copy className="h-3.5 w-3.5 text-indigo-600" />
+                        Copy Menu From Existing Branch (optional)
+                      </label>
+                      <select
+                        value={nbCopyFromId}
+                        onChange={(e) => setNbCopyFromId(e.target.value)}
+                        className="ui-input ui-input-indigo bg-white"
+                      >
+                        <option value="">Start with empty menu</option>
+                        {orgExistingBranches.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            Clone categories &amp; items from: {b.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+
+                <ImageUploadDropzone
+                  label="Branch Logo (optional)"
+                  file={nbLogoFile}
+                  onChange={setNbLogoFile}
+                  accent="purple"
+                />
+              </div>
+
+              {/* Section 2: Extra Branch Fee & Recovery Update */}
+              <div className="space-y-3.5 rounded-2xl border border-slate-200/80 bg-slate-50/60 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-900 text-xs font-extrabold text-white">
+                      2
+                    </span>
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                      Extra Charge &amp; Recovery Tracking
+                    </h3>
+                  </div>
+
+                  <span className="rounded-xl bg-emerald-100 px-3 py-1 text-xs font-extrabold tabular-nums text-emerald-800">
+                    New Monthly Total: {formatPKR(newTotalFee)}/mo
+                  </span>
+                </div>
+
+                <div className="grid gap-3 rounded-xl border border-slate-200/80 bg-white p-3 text-xs sm:grid-cols-3">
+                  <div>
+                    <span className="text-slate-400">Current Plan</span>
+                    <p className="font-extrabold tabular-nums text-slate-900">
+                      {formatPKR(curFee)}/mo
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Extra Branch Fee</span>
+                    <p className="font-extrabold tabular-nums text-indigo-600">
+                      + {formatPKR(extraFee)}/mo
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Updated Total</span>
+                    <p className="font-extrabold tabular-nums text-emerald-700">
+                      {formatPKR(newTotalFee)}/mo
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      Extra Monthly Fee (PKR)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={nbExtraFee}
+                      onChange={(e) => setNbExtraFee(e.target.value)}
+                      placeholder="3000"
+                      className="ui-input ui-input-indigo bg-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      Recovery Status
+                    </label>
+                    <select
+                      value={nbPaymentStatus}
+                      onChange={(e) =>
+                        setNbPaymentStatus(e.target.value as RecoveryStatus)
+                      }
+                      className="ui-input ui-input-indigo bg-white"
+                    >
+                      <option value="pending">Pending Recovery</option>
+                      <option value="paid">Paid</option>
+                      <option value="overdue">Overdue</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      Next Due Date
+                    </label>
+                    <input
+                      type="date"
+                      value={nbNextDueDate}
+                      onChange={(e) => setNbNextDueDate(e.target.value)}
+                      className="ui-input ui-input-indigo bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                    Billing / Recovery Note (optional)
+                  </label>
+                  <input
+                    value={nbPaymentNote}
+                    onChange={(e) => setNbPaymentNote(e.target.value)}
+                    placeholder={
+                      nbName.trim()
+                        ? `Auto: Added ${nbName.trim()} (+${formatPKR(extraFee)}/mo)`
+                        : "e.g. Charged Rs. 3,000 extra for new branch"
+                    }
+                    className="ui-input ui-input-indigo bg-white"
+                  />
+                </div>
+              </div>
+
+              <div className="flex gap-2.5 border-t border-slate-100 pt-4">
+                <button
+                  type="submit"
+                  disabled={addingBranch}
+                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-slate-900 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-slate-800 disabled:opacity-60"
+                >
+                  {addingBranch && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {addingBranch
+                    ? "Provisioning Branch..."
+                    : "Create Branch & Update Billing"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAddBranchOpen(false)}
+                  className="rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          );
+        })()}
       </Modal>
     </div>
   );

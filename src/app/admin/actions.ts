@@ -30,6 +30,12 @@ async function assertSuperAdmin(): Promise<{ id: string; email: string }> {
   return { id: user.id, email: user.email };
 }
 
+export interface InitialBranchMenuInput {
+  category: string;
+  name: string;
+  price: number;
+}
+
 export async function createOwnerOrganizationAction(input: {
   businessName: string;
   ownerName: string;
@@ -43,6 +49,9 @@ export async function createOwnerOrganizationAction(input: {
   branchName: string;
   branchPhone: string;
   branchAddress: string;
+  branchLogoUrl?: string | null;
+  tableCount?: number;
+  initialMenu?: InitialBranchMenuInput[];
 }) {
   await assertSuperAdmin();
   const admin = createAdminClient();
@@ -77,12 +86,17 @@ export async function createOwnerOrganizationAction(input: {
   const ownerId = createdUser.user.id;
 
   // 2. Create Organization (with payment/recovery details)
+  const cleanMonthlyFee = Math.max(0, Number(input.monthlyFee) || 0);
+  const initialPaidAmount =
+    input.paymentStatus === "paid" ? cleanMonthlyFee : 0;
+
   const { data: organization, error: orgErr } = await admin
     .from("organizations")
     .insert({
       owner_user_id: ownerId,
       business_name: cleanBusiness,
-      monthly_fee: Math.max(0, Number(input.monthlyFee) || 0),
+      monthly_fee: cleanMonthlyFee,
+      paid_amount: initialPaidAmount,
       payment_status: input.paymentStatus || "paid",
       next_due_date: input.nextDueDate || null,
       last_paid_at:
@@ -115,6 +129,7 @@ export async function createOwnerOrganizationAction(input: {
         organization_id: organization.id,
         name: bName,
         slug,
+        logo_url: input.branchLogoUrl || null,
         address: input.branchAddress.trim() || null,
         phone: input.branchPhone.trim() || null,
         is_active: true,
@@ -133,13 +148,48 @@ export async function createOwnerOrganizationAction(input: {
 
     createdBranch = branch;
 
-    await admin.from("tables").insert([
-      { restaurant_id: branch.id, label: "Table 1", is_active: true, is_open: false },
-      { restaurant_id: branch.id, label: "Table 2", is_active: true, is_open: false },
-      { restaurant_id: branch.id, label: "Table 3", is_active: true, is_open: false },
-      { restaurant_id: branch.id, label: "Table 4", is_active: true, is_open: false },
-      { restaurant_id: branch.id, label: "Table 5", is_active: true, is_open: false },
-    ]);
+    const count = Math.min(30, Math.max(1, Number(input.tableCount) || 5));
+    const starterTables = Array.from({ length: count }, (_, idx) => ({
+      restaurant_id: branch.id,
+      label: `Table ${idx + 1}`,
+      is_active: true,
+      is_open: false,
+    }));
+    await admin.from("tables").insert(starterTables);
+
+    if (input.initialMenu && input.initialMenu.length > 0) {
+      const validItems = input.initialMenu.filter(
+        (m) => m.name.trim() && Number(m.price) >= 0
+      );
+      if (validItems.length > 0) {
+        const categoryNames = Array.from(
+          new Set(validItems.map((m) => m.category.trim() || "Main Menu"))
+        );
+        const { data: createdCats } = await admin
+          .from("categories")
+          .insert(
+            categoryNames.map((cat, idx) => ({
+              restaurant_id: branch.id,
+              name: cat,
+              sort_order: idx + 1,
+            }))
+          )
+          .select();
+
+        const catMap = new Map<string, string>();
+        (createdCats || []).forEach((c) => catMap.set(c.name, c.id));
+
+        await admin.from("menu_items").insert(
+          validItems.map((m) => ({
+            restaurant_id: branch.id,
+            category_id: catMap.get(m.category.trim() || "Main Menu") || null,
+            name: m.name.trim(),
+            price: Number(m.price),
+            is_available: true,
+          }))
+        );
+      }
+    }
   }
 
   // 4. Create Owner Profile
@@ -184,6 +234,7 @@ export async function updateOwnerAndRecoveryAction(input: {
   organizationId: string;
   businessName: string;
   monthlyFee: number;
+  paidAmount?: number;
   paymentStatus: RecoveryStatus;
   nextDueDate: string;
   paymentNote: string;
@@ -200,16 +251,24 @@ export async function updateOwnerAndRecoveryAction(input: {
     return { ok: false, error: "Business name is required." };
   }
 
+  const cleanMonthlyFee = Math.max(0, Number(input.monthlyFee) || 0);
+  const cleanPaidAmount =
+    input.paymentStatus === "paid"
+      ? cleanMonthlyFee
+      : Math.min(cleanMonthlyFee, Math.max(0, Number(input.paidAmount ?? 0) || 0));
+
   const orgUpdate: {
     business_name: string;
     monthly_fee: number;
+    paid_amount: number;
     payment_status: RecoveryStatus;
     next_due_date: string | null;
     payment_note: string | null;
     last_paid_at?: string;
   } = {
     business_name: cleanBusiness,
-    monthly_fee: Math.max(0, Number(input.monthlyFee) || 0),
+    monthly_fee: cleanMonthlyFee,
+    paid_amount: cleanPaidAmount,
     payment_status: input.paymentStatus,
     next_due_date: input.nextDueDate || null,
     payment_note: input.paymentNote.trim() || null,
@@ -286,6 +345,12 @@ export async function markOrganizationPaidAction(organizationId: string) {
   await assertSuperAdmin();
   const admin = createAdminClient();
 
+  const { data: existing } = await admin
+    .from("organizations")
+    .select("monthly_fee")
+    .eq("id", organizationId)
+    .single();
+
   const nextMonth = new Date();
   nextMonth.setMonth(nextMonth.getMonth() + 1);
   const nextDue = nextMonth.toISOString().slice(0, 10);
@@ -294,6 +359,7 @@ export async function markOrganizationPaidAction(organizationId: string) {
     .from("organizations")
     .update({
       payment_status: "paid",
+      paid_amount: Number(existing?.monthly_fee || 0),
       last_paid_at: new Date().toISOString(),
       next_due_date: nextDue,
     })
@@ -528,4 +594,237 @@ export async function deleteOwnerOrganizationAction(input: {
   revalidatePath("/owner");
   revalidatePath("/kitchen");
   return { ok: true, deletedBranchesCount: branchIdList.length };
+}
+
+export async function addBranchToOrganizationAction(input: {
+  organizationId: string;
+  branchName: string;
+  branchPhone: string;
+  branchAddress: string;
+  logoUrl?: string | null;
+  tableCount?: number;
+  copyFromRestaurantId?: string;
+  extraMonthlyFee: number;
+  paymentStatus: RecoveryStatus;
+  nextDueDate?: string;
+  paymentNote?: string;
+}) {
+  await assertSuperAdmin();
+  const admin = createAdminClient();
+
+  const cleanName = input.branchName.trim();
+  if (!input.organizationId || !cleanName) {
+    return {
+      ok: false,
+      error: "Owner organization and branch name are required.",
+    };
+  }
+
+  const { data: org, error: orgFetchErr } = await admin
+    .from("organizations")
+    .select("*")
+    .eq("id", input.organizationId)
+    .single();
+
+  if (orgFetchErr || !org) {
+    return {
+      ok: false,
+      error: orgFetchErr?.message || "Organization not found.",
+    };
+  }
+
+  const baseSlug = slugify(cleanName) || "branch";
+  const slug = `${baseSlug}-${Math.random().toString(36).slice(2, 6)}`;
+
+  const { data: branch, error: branchErr } = await admin
+    .from("restaurants")
+    .insert({
+      organization_id: org.id,
+      name: cleanName,
+      slug,
+      logo_url: input.logoUrl || null,
+      phone: input.branchPhone.trim() || null,
+      address: input.branchAddress.trim() || null,
+      is_active: true,
+    })
+    .select()
+    .single();
+
+  if (branchErr || !branch) {
+    return {
+      ok: false,
+      error: branchErr?.message || "Failed to create sub-branch.",
+    };
+  }
+
+  if (org.owner_user_id) {
+    await admin
+      .from("owner_restaurants")
+      .upsert(
+        { user_id: org.owner_user_id, restaurant_id: branch.id },
+        { onConflict: "user_id,restaurant_id" }
+      );
+
+    await admin
+      .from("profiles")
+      .update({ restaurant_id: branch.id })
+      .eq("id", org.owner_user_id)
+      .is("restaurant_id", null);
+  }
+
+  // Starter tables (1..30)
+  const count = Math.min(30, Math.max(1, Number(input.tableCount) || 5));
+  const tablesToInsert = Array.from({ length: count }, (_, idx) => ({
+    restaurant_id: branch.id,
+    label: `Table ${idx + 1}`,
+    is_active: true,
+    is_open: false,
+  }));
+  await admin.from("tables").insert(tablesToInsert);
+
+  // Optional menu copy from another branch in the same organization
+  if (input.copyFromRestaurantId) {
+    const { data: srcBranch } = await admin
+      .from("restaurants")
+      .select("id")
+      .eq("id", input.copyFromRestaurantId)
+      .eq("organization_id", org.id)
+      .maybeSingle();
+
+    if (srcBranch) {
+      const [{ data: srcCats }, { data: srcItems }] = await Promise.all([
+        admin
+          .from("categories")
+          .select("*")
+          .eq("restaurant_id", srcBranch.id)
+          .order("sort_order"),
+        admin
+          .from("menu_items")
+          .select("*")
+          .eq("restaurant_id", srcBranch.id),
+      ]);
+
+      const catIdMap = new Map<string, string>();
+      if (srcCats && srcCats.length > 0) {
+        for (const c of srcCats) {
+          const { data: newCat } = await admin
+            .from("categories")
+            .insert({
+              restaurant_id: branch.id,
+              name: c.name,
+              sort_order: c.sort_order,
+            })
+            .select()
+            .single();
+          if (newCat) catIdMap.set(c.id, newCat.id);
+        }
+      }
+
+      if (srcItems && srcItems.length > 0) {
+        await admin.from("menu_items").insert(
+          srcItems.map((m) => ({
+            restaurant_id: branch.id,
+            category_id: m.category_id
+              ? catIdMap.get(m.category_id) || null
+              : null,
+            name: m.name,
+            price: m.price,
+            photo_url: m.photo_url,
+            is_available: m.is_available,
+          }))
+        );
+      }
+    }
+  }
+
+  // Update monthly fee & billing recovery tracking (preserving prior paid_amount)
+  const extraFee = Math.max(0, Number(input.extraMonthlyFee) || 0);
+  const prevTotal = Number(org.monthly_fee || 0);
+  const prevPaid =
+    typeof org.paid_amount === "number"
+      ? Number(org.paid_amount)
+      : org.payment_status === "paid"
+      ? prevTotal
+      : 0;
+
+  const updatedMonthlyFee = Math.max(0, prevTotal + extraFee);
+  const updatedPaidAmount =
+    input.paymentStatus === "paid"
+      ? Math.min(updatedMonthlyFee, prevPaid + extraFee)
+      : Math.min(updatedMonthlyFee, prevPaid);
+
+  const remainingDue = Math.max(0, updatedMonthlyFee - updatedPaidAmount);
+  const nextStatus: RecoveryStatus =
+    remainingDue <= 0
+      ? "paid"
+      : input.paymentStatus === "overdue"
+      ? "overdue"
+      : "pending";
+
+  const autoNote =
+    extraFee > 0
+      ? `Added ${cleanName} (+Rs. ${extraFee.toLocaleString("en-PK")}/mo)`
+      : `Added ${cleanName}`;
+  const cleanNote = (input.paymentNote || "").trim() || autoNote;
+
+  const orgUpdate: {
+    monthly_fee: number;
+    paid_amount: number;
+    payment_status: RecoveryStatus;
+    payment_note: string | null;
+    next_due_date?: string | null;
+    last_paid_at?: string;
+  } = {
+    monthly_fee: updatedMonthlyFee,
+    paid_amount: updatedPaidAmount,
+    payment_status: nextStatus,
+    payment_note: cleanNote,
+  };
+
+  if (input.nextDueDate) {
+    orgUpdate.next_due_date = input.nextDueDate;
+  }
+  if (nextStatus === "paid") {
+    orgUpdate.last_paid_at = new Date().toISOString();
+  }
+
+  const { data: updatedOrg, error: orgUpdErr } = await admin
+    .from("organizations")
+    .update(orgUpdate)
+    .eq("id", org.id)
+    .select()
+    .single();
+
+  if (orgUpdErr) {
+    return { ok: false, error: orgUpdErr.message };
+  }
+
+  revalidatePath("/admin");
+  revalidatePath("/owner");
+  revalidatePath("/kitchen");
+  return { ok: true, branch, organization: updatedOrg };
+}
+
+export async function toggleBranchActiveByAdminAction(
+  restaurantId: string,
+  nextActive: boolean
+) {
+  await assertSuperAdmin();
+  const admin = createAdminClient();
+
+  const { data: branch, error } = await admin
+    .from("restaurants")
+    .update({ is_active: nextActive })
+    .eq("id", restaurantId)
+    .select()
+    .single();
+
+  if (error || !branch) {
+    return { ok: false, error: error?.message || "Failed to update branch." };
+  }
+
+  revalidatePath("/admin");
+  revalidatePath("/owner");
+  revalidatePath("/kitchen");
+  return { ok: true, branch };
 }

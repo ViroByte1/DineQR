@@ -214,16 +214,9 @@ create policy "restaurants_owner_update" on public.restaurants
   using (public.can_manage_restaurant(id))
   with check (public.can_manage_restaurant(id));
 
+-- Only Super Admin can create new branches (insert into restaurants);
+-- Owners & Branch Managers may only update their assigned branches.
 drop policy if exists "restaurants_owner_insert" on public.restaurants;
-create policy "restaurants_owner_insert" on public.restaurants
-  for insert to authenticated
-  with check (
-    public.is_super_admin()
-    or (
-      public.current_user_role() = 'owner'
-      and organization_id = public.my_organization_id()
-    )
-  );
 
 -- Restrict categories & menu_items writes to owner + branch_manager (not kitchen_staff)
 drop policy if exists "categories_owner_all" on public.categories;

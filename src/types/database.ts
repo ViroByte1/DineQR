@@ -21,6 +21,7 @@ export interface Organization {
   owner_user_id: string | null;
   business_name: string;
   monthly_fee: number;
+  paid_amount?: number;
   payment_status: RecoveryStatus;
   next_due_date: string | null;
   last_paid_at: string | null;
