@@ -28,6 +28,7 @@ import PasswordInput from "@/components/PasswordInput";
 import Modal from "@/components/ui/Modal";
 import StatCard from "@/components/ui/StatCard";
 import ImageUploadDropzone from "@/components/ui/ImageUploadDropzone";
+import PhoneInput from "@/components/ui/PhoneInput";
 import {
   createBranchStaffAction,
   deleteBranchStaffAction,
@@ -845,13 +846,12 @@ export default function OwnerChainTab({
               <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                 Branch Phone
               </label>
-              <input
+              <PhoneInput
                 value={editBranch.phone}
-                onChange={(e) =>
-                  setEditBranch({ ...editBranch, phone: e.target.value })
+                onChange={(next) =>
+                  setEditBranch({ ...editBranch, phone: next })
                 }
-                placeholder="+92 300 ..."
-                className="ui-input"
+                placeholder="+92 300 1234567"
               />
             </div>
 

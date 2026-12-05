@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { validatePhoneNumber } from "@/lib/validation";
 import type { Profile } from "@/types/database";
 
 async function assertOwner(): Promise<{ userId: string; profile: Profile }> {
@@ -41,6 +42,11 @@ export async function updateBranchDetailsAction(input: {
   const cleanName = input.name.trim();
   if (!cleanName) {
     return { ok: false, error: "Branch name is required." };
+  }
+
+  const phoneErr = validatePhoneNumber(input.phone, false);
+  if (phoneErr) {
+    return { ok: false, error: phoneErr };
   }
 
   const updatePayload: {

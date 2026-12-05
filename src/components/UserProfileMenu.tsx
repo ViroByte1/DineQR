@@ -70,7 +70,8 @@ export default function UserProfileMenu({
       const res = await updateMyProfileAction({
         fullName,
         email,
-        newPassword: newPassword || undefined,
+        newPassword:
+          profile.role !== "owner" && newPassword ? newPassword : undefined,
       });
       if (!res.ok) {
         setErrorMsg(res.error || "Failed to update profile");
@@ -227,7 +228,11 @@ export default function UserProfileMenu({
         open={editOpen}
         onClose={() => setEditOpen(false)}
         title="Edit My Profile"
-        subtitle="Update your display name, sign-in email, or password"
+        subtitle={
+          profile.role === "owner"
+            ? "Update your display name or sign-in email"
+            : "Update your display name, sign-in email, or password"
+        }
         icon={<User className="h-5 w-5" />}
         accent={profile.role === "super_admin" ? "purple" : "orange"}
       >
@@ -267,18 +272,20 @@ export default function UserProfileMenu({
             />
           </div>
 
-          <div>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-              New Password (optional)
-            </label>
-            <PasswordInput
-              minLength={6}
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="Leave blank to keep current password"
-              className={profile.role === "super_admin" ? "ui-input-purple" : ""}
-            />
-          </div>
+          {profile.role !== "owner" && (
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                New Password (optional)
+              </label>
+              <PasswordInput
+                minLength={6}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Leave blank to keep current password"
+                className={profile.role === "super_admin" ? "ui-input-purple" : ""}
+              />
+            </div>
+          )}
 
           <div className="flex gap-2.5 border-t border-slate-100 pt-4">
             <button

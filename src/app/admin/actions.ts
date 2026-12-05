@@ -5,6 +5,7 @@ import { createClient as createSupabaseJsClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { slugify } from "@/lib/utils";
+import { validateEmailAddress, validatePhoneNumber } from "@/lib/validation";
 import type { RecoveryStatus } from "@/types/database";
 
 async function assertSuperAdmin(): Promise<{ id: string; email: string }> {
@@ -40,6 +41,8 @@ export async function createOwnerOrganizationAction(input: {
   businessName: string;
   ownerName: string;
   ownerEmail: string;
+  ownerPhone: string;
+  ownerSecondaryPhone?: string;
   tempPassword: string;
   monthlyFee: number;
   paymentStatus: RecoveryStatus;
@@ -65,6 +68,20 @@ export async function createOwnerOrganizationAction(input: {
       ok: false,
       error: "Business name, owner email, and password (min 6 chars) are required.",
     };
+  }
+
+  const emailErr = validateEmailAddress(cleanEmail);
+  if (emailErr) return { ok: false, error: emailErr };
+
+  const p1Err = validatePhoneNumber(input.ownerPhone, true);
+  if (p1Err) return { ok: false, error: `Owner Phone 1: ${p1Err}` };
+
+  const p2Err = validatePhoneNumber(input.ownerSecondaryPhone || "", false);
+  if (p2Err) return { ok: false, error: `Owner Phone 2: ${p2Err}` };
+
+  if (input.createFirstBranch) {
+    const bpErr = validatePhoneNumber(input.branchPhone, false);
+    if (bpErr) return { ok: false, error: `Branch Phone: ${bpErr}` };
   }
 
   // 1. Create Auth user for Owner
@@ -95,6 +112,8 @@ export async function createOwnerOrganizationAction(input: {
     .insert({
       owner_user_id: ownerId,
       business_name: cleanBusiness,
+      owner_phone: input.ownerPhone.trim() || null,
+      owner_secondary_phone: (input.ownerSecondaryPhone || "").trim() || null,
       monthly_fee: cleanMonthlyFee,
       paid_amount: initialPaidAmount,
       payment_status: input.paymentStatus || "paid",
@@ -233,6 +252,8 @@ export async function createOwnerOrganizationAction(input: {
 export async function updateOwnerAndRecoveryAction(input: {
   organizationId: string;
   businessName: string;
+  ownerPhone?: string;
+  ownerSecondaryPhone?: string;
   monthlyFee: number;
   paidAmount?: number;
   paymentStatus: RecoveryStatus;
@@ -251,6 +272,12 @@ export async function updateOwnerAndRecoveryAction(input: {
     return { ok: false, error: "Business name is required." };
   }
 
+  const p1Err = validatePhoneNumber(input.ownerPhone || "", true);
+  if (p1Err) return { ok: false, error: `Owner Phone 1: ${p1Err}` };
+
+  const p2Err = validatePhoneNumber(input.ownerSecondaryPhone || "", false);
+  if (p2Err) return { ok: false, error: `Owner Phone 2: ${p2Err}` };
+
   const cleanMonthlyFee = Math.max(0, Number(input.monthlyFee) || 0);
   const cleanPaidAmount =
     input.paymentStatus === "paid"
@@ -259,6 +286,8 @@ export async function updateOwnerAndRecoveryAction(input: {
 
   const orgUpdate: {
     business_name: string;
+    owner_phone: string | null;
+    owner_secondary_phone: string | null;
     monthly_fee: number;
     paid_amount: number;
     payment_status: RecoveryStatus;
@@ -267,6 +296,8 @@ export async function updateOwnerAndRecoveryAction(input: {
     last_paid_at?: string;
   } = {
     business_name: cleanBusiness,
+    owner_phone: (input.ownerPhone || "").trim() || null,
+    owner_secondary_phone: (input.ownerSecondaryPhone || "").trim() || null,
     monthly_fee: cleanMonthlyFee,
     paid_amount: cleanPaidAmount,
     payment_status: input.paymentStatus,
@@ -618,6 +649,11 @@ export async function addBranchToOrganizationAction(input: {
       ok: false,
       error: "Owner organization and branch name are required.",
     };
+  }
+
+  const branchPhoneErr = validatePhoneNumber(input.branchPhone, false);
+  if (branchPhoneErr) {
+    return { ok: false, error: `Branch Phone: ${branchPhoneErr}` };
   }
 
   const { data: org, error: orgFetchErr } = await admin

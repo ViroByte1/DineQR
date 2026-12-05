@@ -38,6 +38,7 @@ import { createClient } from "@/lib/supabase/client";
 import { updateOwnRestaurantAction } from "@/app/actions/profile";
 import UserProfileMenu from "@/components/UserProfileMenu";
 import BranchSwitcher from "@/components/BranchSwitcher";
+import PhoneInput from "@/components/ui/PhoneInput";
 import OwnerChainTab, { type ChainSection } from "@/components/OwnerChainTab";
 import OrderReceiptModal, {
   type ReceiptOrderData,
@@ -1967,11 +1968,10 @@ export default function OwnerDashboardClient({
             <label className="mb-1.5 block text-xs font-semibold text-slate-700">
               Phone Number
             </label>
-            <input
+            <PhoneInput
               value={editRestPhone}
-              onChange={(e) => setEditRestPhone(e.target.value)}
+              onChange={setEditRestPhone}
               placeholder="+92 300 1234567"
-              className="ui-input"
             />
           </div>
           <div className="flex gap-2.5 border-t border-slate-100 pt-4">

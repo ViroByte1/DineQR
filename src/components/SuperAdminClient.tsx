@@ -23,7 +23,6 @@ import {
   Calendar,
   LayoutGrid,
   List,
-  Sparkles,
   MapPin,
   Phone,
   TrendingUp,
@@ -35,6 +34,7 @@ import PasswordInput from "@/components/PasswordInput";
 import Modal from "@/components/ui/Modal";
 import StatCard from "@/components/ui/StatCard";
 import ImageUploadDropzone from "@/components/ui/ImageUploadDropzone";
+import PhoneInput from "@/components/ui/PhoneInput";
 import {
   addBranchToOrganizationAction,
   createOwnerOrganizationAction,
@@ -102,6 +102,8 @@ export default function SuperAdminClient({
   const [businessName, setBusinessName] = useState("");
   const [ownerName, setOwnerName] = useState("");
   const [ownerEmail, setOwnerEmail] = useState("");
+  const [ownerPhone, setOwnerPhone] = useState("");
+  const [ownerSecondaryPhone, setOwnerSecondaryPhone] = useState("");
   const [tempPassword, setTempPassword] = useState("");
   const [monthlyFee, setMonthlyFee] = useState("5000");
   const [paymentStatus, setPaymentStatus] = useState<RecoveryStatus>("paid");
@@ -148,6 +150,8 @@ export default function SuperAdminClient({
     ownerUserId: string;
     ownerName: string;
     ownerEmail: string;
+    ownerPhone: string;
+    ownerSecondaryPhone: string;
     newPassword: string;
   } | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -246,6 +250,8 @@ export default function SuperAdminClient({
         o.business_name.toLowerCase().includes(q) ||
         (owner?.full_name || "").toLowerCase().includes(q) ||
         (owner?.email || "").toLowerCase().includes(q) ||
+        (o.owner_phone || "").toLowerCase().includes(q) ||
+        (o.owner_secondary_phone || "").toLowerCase().includes(q) ||
         orgBranches.some((b) => b.name.toLowerCase().includes(q))
       );
     });
@@ -288,6 +294,8 @@ export default function SuperAdminClient({
         businessName,
         ownerName,
         ownerEmail,
+        ownerPhone,
+        ownerSecondaryPhone,
         tempPassword,
         monthlyFee: Number(monthlyFee) || 0,
         paymentStatus,
@@ -321,6 +329,8 @@ export default function SuperAdminClient({
       setBusinessName("");
       setOwnerName("");
       setOwnerEmail("");
+      setOwnerPhone("");
+      setOwnerSecondaryPhone("");
       setTempPassword("");
       setMonthlyFee("5000");
       setPaymentStatus("paid");
@@ -632,7 +642,7 @@ export default function SuperAdminClient({
         <div className="relative border-t border-white/10 p-4">
           <div className="rounded-2xl border border-white/10 bg-slate-900 p-3.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-slate-300">Monthly Recovery</span>
+              <span className="font-bold text-slate-300">Fee Recovery</span>
               <span className="font-extrabold text-emerald-400">
                 {recoveryStats.collectionRate}%
               </span>
@@ -732,66 +742,6 @@ export default function SuperAdminClient({
         )}
 
         <main className="mx-auto w-full max-w-[1440px] flex-1 space-y-5 px-4 py-5 sm:px-6 lg:px-8">
-          {/* Executive Platform Hero Banner */}
-          <section className="rounded-3xl border border-slate-800 bg-slate-900 p-5 text-white shadow-lg sm:p-6">
-            <div className="grid items-center gap-6 lg:grid-cols-12">
-              <div className="space-y-2 lg:col-span-7">
-                <div className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[11px] font-semibold text-slate-300">
-                  <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
-                  Platform Billing Overview
-                </div>
-                <h2 className="text-xl font-extrabold tracking-tight text-white sm:text-2xl">
-                  Monthly Recurring Billing:{" "}
-                  <span className="text-slate-100 tabular-nums">
-                    {formatPKR(recoveryStats.totalMrr)}
-                  </span>
-                </h2>
-                <p className="max-w-2xl text-xs leading-relaxed text-slate-400 sm:text-sm">
-                  {recoveryStats.activeOwners} of {recoveryStats.totalOwners}{" "}
-                  restaurant owner account(s) active across{" "}
-                  {recoveryStats.totalBranches} live branch(es).
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4 lg:col-span-5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-slate-300">
-                    Collection Rate
-                  </span>
-                  <span className="text-sm font-extrabold text-emerald-400">
-                    {recoveryStats.collectionRate}%
-                  </span>
-                </div>
-                <div className="mt-2.5 flex h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
-                  <div
-                    className="bg-emerald-500 transition-all duration-500"
-                    style={{ width: `${recoveryStats.collectionRate}%` }}
-                  />
-                </div>
-                <div className="mt-3 grid grid-cols-3 gap-2 text-center text-[11px]">
-                  <div className="rounded-xl bg-slate-900 px-2 py-1.5 ring-1 ring-white/5">
-                    <span className="text-slate-400">Paid</span>
-                    <p className="font-extrabold text-emerald-400">
-                      {recoveryStats.paidCount}
-                    </p>
-                  </div>
-                  <div className="rounded-xl bg-slate-900 px-2 py-1.5 ring-1 ring-white/5">
-                    <span className="text-slate-400">Pending</span>
-                    <p className="font-extrabold text-amber-400">
-                      {recoveryStats.pendingCount}
-                    </p>
-                  </div>
-                  <div className="rounded-xl bg-slate-900 px-2 py-1.5 ring-1 ring-white/5">
-                    <span className="text-slate-400">Overdue</span>
-                    <p className="font-extrabold text-red-400">
-                      {recoveryStats.overdueCount}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
-
           {/* KPI Strip */}
           <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
             <StatCard
@@ -966,6 +916,22 @@ export default function SuperAdminClient({
                                     ? `${owner.full_name || "Owner"} • ${owner.email}`
                                     : "No owner assigned"}
                                 </p>
+                                {(org.owner_phone || org.owner_secondary_phone) && (
+                                  <p className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] font-medium text-slate-500">
+                                    {org.owner_phone && (
+                                      <span className="inline-flex items-center gap-1">
+                                        <Phone className="h-3 w-3 text-slate-400" />
+                                        {org.owner_phone}
+                                      </span>
+                                    )}
+                                    {org.owner_secondary_phone && (
+                                      <span className="inline-flex items-center gap-1">
+                                        <Phone className="h-3 w-3 text-slate-400" />
+                                        {org.owner_secondary_phone}
+                                      </span>
+                                    )}
+                                  </p>
+                                )}
                               </div>
                             </div>
                             <span
@@ -1024,7 +990,7 @@ export default function SuperAdminClient({
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                   <div>
                                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                                      Monthly Recovery
+                                      Platform Fee
                                     </span>
                                     <p className="text-base font-black tabular-nums text-slate-900">
                                       {formatPKR(billing.total)}
@@ -1105,6 +1071,9 @@ export default function SuperAdminClient({
                                   ownerUserId: owner?.id || "",
                                   ownerName: owner?.full_name || "",
                                   ownerEmail: owner?.email || "",
+                                  ownerPhone: org.owner_phone || "",
+                                  ownerSecondaryPhone:
+                                    org.owner_secondary_phone || "",
                                   newPassword: "",
                                 })
                               }
@@ -1219,6 +1188,17 @@ export default function SuperAdminClient({
                                       No owner assigned
                                     </span>
                                   )}
+                                  {(org.owner_phone ||
+                                    org.owner_secondary_phone) && (
+                                    <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                                      {org.owner_phone && (
+                                        <span>{org.owner_phone}</span>
+                                      )}
+                                      {org.owner_secondary_phone && (
+                                        <span>• {org.owner_secondary_phone}</span>
+                                      )}
+                                    </div>
+                                  )}
                                 </div>
                               </div>
                             </td>
@@ -1332,6 +1312,9 @@ export default function SuperAdminClient({
                                       ownerUserId: owner?.id || "",
                                       ownerName: owner?.full_name || "",
                                       ownerEmail: owner?.email || "",
+                                      ownerPhone: org.owner_phone || "",
+                                      ownerSecondaryPhone:
+                                        org.owner_secondary_phone || "",
                                       newPassword: "",
                                     })
                                   }
@@ -1565,6 +1548,33 @@ export default function SuperAdminClient({
                 />
               </div>
 
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                  Owner Phone 1 (Primary) *
+                </label>
+                <PhoneInput
+                  required
+                  accent="indigo"
+                  value={ownerPhone}
+                  onChange={setOwnerPhone}
+                  placeholder="+92 300 1234567"
+                  className="bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                  Owner Phone 2 (Optional / WhatsApp)
+                </label>
+                <PhoneInput
+                  accent="indigo"
+                  value={ownerSecondaryPhone}
+                  onChange={setOwnerSecondaryPhone}
+                  placeholder="+92 321 7654321"
+                  className="bg-white"
+                />
+              </div>
+
               <div className="sm:col-span-2">
                 <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                   Temporary Password (min 6 characters) *
@@ -1690,11 +1700,12 @@ export default function SuperAdminClient({
                     <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                       Branch Phone
                     </label>
-                    <input
+                    <PhoneInput
+                      accent="indigo"
                       value={branchPhone}
-                      onChange={(e) => setBranchPhone(e.target.value)}
-                      placeholder="+92 300 ..."
-                      className="ui-input ui-input-indigo bg-white"
+                      onChange={setBranchPhone}
+                      placeholder="+92 300 1234567"
+                      className="bg-white"
                     />
                   </div>
                   <div>
@@ -1855,6 +1866,8 @@ export default function SuperAdminClient({
                   ownerUserId: editTarget.ownerUserId || undefined,
                   ownerName: editTarget.ownerName,
                   ownerEmail: editTarget.ownerEmail,
+                  ownerPhone: editTarget.ownerPhone,
+                  ownerSecondaryPhone: editTarget.ownerSecondaryPhone,
                   newPassword: editTarget.newPassword || undefined,
                 });
                 if (!res.ok) {
@@ -2040,6 +2053,38 @@ export default function SuperAdminClient({
                         })
                       }
                       className="ui-input ui-input-purple bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      Owner Phone 1 (Primary) *
+                    </label>
+                    <PhoneInput
+                      required
+                      accent="indigo"
+                      value={editTarget.ownerPhone}
+                      onChange={(next) =>
+                        setEditTarget({ ...editTarget, ownerPhone: next })
+                      }
+                      placeholder="+92 300 1234567"
+                      className="bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                      Owner Phone 2 (Optional / WhatsApp)
+                    </label>
+                    <PhoneInput
+                      accent="indigo"
+                      value={editTarget.ownerSecondaryPhone}
+                      onChange={(next) =>
+                        setEditTarget({
+                          ...editTarget,
+                          ownerSecondaryPhone: next,
+                        })
+                      }
+                      placeholder="+92 321 7654321"
+                      className="bg-white"
                     />
                   </div>
                 </div>
@@ -2377,11 +2422,12 @@ export default function SuperAdminClient({
                     <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                       Branch Phone
                     </label>
-                    <input
+                    <PhoneInput
+                      accent="indigo"
                       value={nbPhone}
-                      onChange={(e) => setNbPhone(e.target.value)}
-                      placeholder="+92 300 ..."
-                      className="ui-input ui-input-indigo bg-white"
+                      onChange={setNbPhone}
+                      placeholder="+92 300 1234567"
+                      className="bg-white"
                     />
                   </div>
 

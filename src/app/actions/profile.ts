@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { validatePhoneNumber } from "@/lib/validation";
 
 export async function updateMyProfileAction(input: {
   fullName: string;
@@ -31,6 +32,19 @@ export async function updateMyProfileAction(input: {
   }
 
   const admin = createAdminClient();
+
+  const { data: currentProfile } = await admin
+    .from("profiles")
+    .select("role")
+    .eq("id", user.id)
+    .single();
+
+  if (currentProfile?.role === "owner" && cleanPass) {
+    return {
+      ok: false,
+      error: "Owners cannot change their password here. Contact Super Admin.",
+    };
+  }
 
   const authUpdate: {
     email?: string;
@@ -98,6 +112,11 @@ export async function updateOwnRestaurantAction(input: {
   const cleanName = input.name.trim();
   if (!cleanName) {
     return { ok: false, error: "Restaurant name is required." };
+  }
+
+  const phoneErr = validatePhoneNumber(input.phone, false);
+  if (phoneErr) {
+    return { ok: false, error: phoneErr };
   }
 
   // Verify caller owns this restaurant (or is super_admin)

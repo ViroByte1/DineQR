@@ -20,6 +20,8 @@ export interface Organization {
   id: string;
   owner_user_id: string | null;
   business_name: string;
+  owner_phone?: string | null;
+  owner_secondary_phone?: string | null;
   monthly_fee: number;
   paid_amount?: number;
   payment_status: RecoveryStatus;
